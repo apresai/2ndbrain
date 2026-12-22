@@ -92,7 +92,6 @@ func TestContract_ReportCommandsHonorEveryFormat(t *testing.T) {
 		{"relink", []string{"relink", "doc.md", "--from", "nope", "--to", "doc.md"}, "", false},
 		{"unlink", []string{"unlink", "doc.md", "--target", "nope"}, "", false},
 		{"index --doc", []string{"index", "--doc", "doc.md"}, "", false},
-		{"config bedrock", []string{"config", "bedrock"}, "", false},
 	}
 
 	for _, tc := range cases {

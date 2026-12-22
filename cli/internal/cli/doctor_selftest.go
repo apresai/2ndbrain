@@ -91,16 +91,6 @@ func runSelfTest(ctx context.Context) SelfTestReport {
 		Provider:   cfg.Provider,
 	}
 
-	// Capture the token divergence BEFORE providers initialize: with
-	// prefer_stored_token on, provider init hydrates the bearer token and
-	// OVERWRITES AWS_BEARER_TOKEN_BEDROCK with the stored key, after which
-	// env == stored and a later divergence read reports nothing — hiding
-	// the key-source check in exactly the scenario it exists to surface.
-	var keyDivergence ai.TokenDivergence
-	if cfg.EffectiveGenerationProvider() == "bedrock" || cfg.EffectiveEmbeddingProvider() == "bedrock" {
-		keyDivergence = ai.BedrockTokenDivergence()
-	}
-
 	// Providers must be registered against the resolved config before any
 	// probe. initAIProvidersFor takes config + root rather than a *vault.Vault
 	// precisely so tier 1 can run without opening one.
@@ -110,7 +100,7 @@ func runSelfTest(ctx context.Context) SelfTestReport {
 	// starve tier 2 into reporting a timeout as an index defect.
 	probeStart := time.Now()
 	modelCtx, cancelModels := context.WithTimeout(ctx, doctorModelTierTimeout)
-	tier1, creds, credProvider, embedRes, genRes := selfTestModelsWithResults(modelCtx, cfg, root, keyDivergence)
+	tier1, creds, credProvider, embedRes, genRes := selfTestModelsWithResults(modelCtx, cfg, root)
 	cancelModels()
 	if hasSidecar && root != "" && (embedRes != nil || genRes != nil) {
 		var legs []metrics.UsageLeg
@@ -176,18 +166,16 @@ func applyDoctorGeminiProbeMode(cfg *ai.AIConfig) {
 // selfTestModels is tier 1: a real embed call and a real generation call
 // against the ACTIVE models, plus the credential verdict derived from how they
 // failed. No vault required.
-// keyDivergence must be captured by the caller BEFORE provider init (see
-// runSelfTest): reading it here would race the hydrate shim's env overwrite.
 func isKeylessLocalProvider(p string) bool {
-	return p == "llama-local" || p == "ollama"
+	return p == "llama-local"
 }
 
-func selfTestModels(ctx context.Context, cfg ai.AIConfig, vaultRoot string, keyDivergence ai.TokenDivergence) ([]DoctorCheck, string, string) {
-	checks, creds, credProvider, _, _ := selfTestModelsWithResults(ctx, cfg, vaultRoot, keyDivergence)
+func selfTestModels(ctx context.Context, cfg ai.AIConfig, vaultRoot string) ([]DoctorCheck, string, string) {
+	checks, creds, credProvider, _, _ := selfTestModelsWithResults(ctx, cfg, vaultRoot)
 	return checks, creds, credProvider
 }
 
-func selfTestModelsWithResults(ctx context.Context, cfg ai.AIConfig, vaultRoot string, keyDivergence ai.TokenDivergence) ([]DoctorCheck, string, string, *ai.TestProbeResult, *ai.TestProbeResult) {
+func selfTestModelsWithResults(ctx context.Context, cfg ai.AIConfig, vaultRoot string) ([]DoctorCheck, string, string, *ai.TestProbeResult, *ai.TestProbeResult) {
 	embedProvider := cfg.EffectiveEmbeddingProvider()
 	genProvider := cfg.EffectiveGenerationProvider()
 
@@ -203,7 +191,7 @@ func selfTestModelsWithResults(ctx context.Context, cfg ai.AIConfig, vaultRoot s
 		}
 	}
 	if genProvider != "" && !isKeylessLocalProvider(genProvider) {
-		if credProvider == "" || genProvider == "bedrock" || genProvider == "gemini" {
+		if credProvider == "" || genProvider == "gemini" {
 			credProvider = genProvider
 		}
 		if gen != nil {
@@ -245,41 +233,7 @@ func selfTestModelsWithResults(ctx context.Context, cfg ai.AIConfig, vaultRoot s
 		modelCheck("search model", cfg.EmbeddingModel, embed),
 		modelCheck("answer model", cfg.GenerationModel, gen),
 	}
-	if embedProvider == "bedrock" || genProvider == "bedrock" {
-		if check := bedrockKeySourceCheck(keyDivergence); check != nil {
-			checks = append(checks, *check)
-		}
-	}
 	return checks, creds, credProvider, embed, gen
-}
-
-// bedrockKeySourceCheck renders the env-vs-stored key divergence. Zero
-// network: pure env + file/Keychain comparison, computed by the caller before
-// provider init. This is where "the app works but my terminal still 403s"
-// gets diagnosed — the env token outranks the saved key for every process
-// that inherits this shell's environment. With prefer_stored_token on the
-// saved key wins everywhere in 2nb, so the same divergence is merely
-// informational. Nil when the keys don't diverge.
-func bedrockKeySourceCheck(div ai.TokenDivergence) *DoctorCheck {
-	if !div.Diverges {
-		return nil
-	}
-	if div.PreferStored {
-		return &DoctorCheck{
-			Name: "bedrock key source",
-			OK:   true,
-			Detail: fmt.Sprintf("prefer_stored_token is on: 2nb uses the saved key (ends %s); AWS_BEARER_TOKEN_BEDROCK (ends %s) still serves other tools",
-				suffixOrUnknown(div.StoredSuffix), suffixOrUnknown(div.EnvSuffix)),
-		}
-	}
-	return &DoctorCheck{
-		Name: "bedrock key source",
-		OK:   true,
-		Warn: true,
-		Detail: fmt.Sprintf("AWS_BEARER_TOKEN_BEDROCK (ends %s) overrides the saved key (ends %s) in this environment",
-			suffixOrUnknown(div.EnvSuffix), suffixOrUnknown(div.StoredSuffix)),
-		Fix: "unset AWS_BEARER_TOKEN_BEDROCK, or run `2nb config bedrock --set --prefer-stored-token` to make the saved key win for all 2nb use",
-	}
 }
 
 // probeActiveModel runs one real provider call. A nil result means the probe
@@ -303,8 +257,7 @@ func probeActiveModel(ctx context.Context, cfg ai.AIConfig, modelID, slotProvide
 }
 
 // modelCheck renders one model probe. On failure it leads with the classified
-// cause and carries the probe's own remediation, so a mantle model the account
-// is not entitled to points at AWS Sales rather than the Bedrock console.
+// cause and carries the probe's own remediation.
 func modelCheck(label, modelID string, res *ai.TestProbeResult) DoctorCheck {
 	name := label
 	if modelID != "" {
@@ -347,27 +300,13 @@ func modelOKDetail(res *ai.TestProbeResult) string {
 }
 
 // deriveCredentialVerdict separates "your key is bad" from "your key is fine
-// but this account cannot reach that model" — the distinction that decides
-// whether the user should go hunting for a new key or file an access request.
-//
-// It must weigh ALL probes before deciding, because the two Bedrock planes
-// report a bad key differently and a single result is not enough to judge:
-// the mantle plane returns 401 with error.code=invalid_api_key (classified
-// bad_credentials), while the classic plane answers a bad bearer token with a
-// 403 AccessDenied. ClassifyProbeError now reads that 403's message body and
-// classifies the known bad-key phrasings as bad_credentials, so the common case
-// resolves on the classic plane alone. The rule below still stands for the rest:
-// a 403 whose body does NOT name the key is genuinely ambiguous between "not
-// entitled" and "key the service will not explain", so access_denied on its own
-// does NOT prove the request authenticated. Reporting "key accepted" off such a
-// 403 would send a user with a dead key looking for an entitlement problem they
-// do not have.
+// but this account cannot reach that model".
 //
 // Precedence, strongest evidence first:
 //
 //	any success          -> accepted   (definitive: the key authenticated)
 //	any bad_credentials  -> rejected   (definitive: a valid key never yields it)
-//	only access_denied   -> unknown    (ambiguous by construction, see above)
+//	only access_denied   -> unknown    (ambiguous between bad key and missing access)
 //	unreachable/timeout  -> unreachable
 //
 // The second return value explains an inconclusive verdict for display.
@@ -427,14 +366,11 @@ func credentialFix(provider, verdict string) string {
 		if provider == "gemini" {
 			return "set a working key in Settings > Gemini (macOS app), export GEMINI_API_KEY=..., or run gcloud auth application-default login for Vertex AI"
 		}
-		if provider == "bedrock" {
-			return "set a working key: 2nb config bedrock --set --token-stdin"
-		}
 		return fmt.Sprintf("set a working key: `2nb config set-key %s`", provider)
 	case credUnreachable:
 		return "check your network, then re-run `2nb doctor`"
 	case credUnknown:
-		return "confirm the key, then request model access — `2nb models verify` probes every model so a working key shows up as a pass somewhere"
+		return "confirm the key, then request model access: `2nb models verify` probes every model so a working key shows up as a pass somewhere"
 	}
 	return ""
 }

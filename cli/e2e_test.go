@@ -495,39 +495,21 @@ func TestE2E_BenchFavs_Empty(t *testing.T) {
 
 // --- Credential-gated tests ---
 
-func hasAWSCreds() bool {
-	return os.Getenv("AWS_ACCESS_KEY_ID") != "" || os.Getenv("AWS_PROFILE") != "" || os.Getenv("AWS_DEFAULT_PROFILE") != ""
-}
-
-func hasOpenRouterKey() bool {
-	return os.Getenv("OPENROUTER_API_KEY") != ""
-}
-
 func TestE2E_ModelsTest(t *testing.T) {
 	requireEmbeddingHostHome(t)
-
-	// Prefer Gemini (default provider), then Bedrock (reliable), over free OpenRouter (rate limited).
-	//
-	// The question is "can this host reach Bedrock", which is broader than
-	// hasAWSCreds: a Bedrock API key in AWS_BEARER_TOKEN_BEDROCK, or credentials
-	// in ~/.aws or ~/.config/2nb/bedrock.json, all work and none set
-	// AWS_ACCESS_KEY_ID. Asking the narrow question here would send a
-	// Bedrock-only host past the gate and then straight at the OpenRouter model.
-	model := "google/gemma-4-31b-it:free"
-	if hasGeminiCredentialSource(true) {
-		model = "gemini-4-carbon"
-	} else if hasBedrockCredentialSource(true) {
-		model = "amazon.nova-micro-v1:0"
+	if !hasGeminiCredentialSource(true) {
+		t.Skip("no Gemini credentials configured")
 	}
+
+	model := "gemini-4-carbon"
 
 	out, code := run("models", "test", model)
 
 	// `models test` prints a classified `cause: <code>` line when it fails, and
 	// two causes mean "this host cannot exercise this model" rather than "the
-	// code is broken". Throttling says the model very likely works (the free
-	// OpenRouter tier throttles hard), and entitlement is PER MODEL on Bedrock,
-	// so the capability gate above proves the embedding model works and says
-	// nothing about this one.
+	// code is broken". Throttling says the model very likely works, and
+	// entitlement is per model, so the capability gate above proves the
+	// embedding model works and says nothing about this one.
 	//
 	// Keyed on the cause line rather than loose substrings: the previous check
 	// skipped on any output containing "rate", which the word "generate" in an

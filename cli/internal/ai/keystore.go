@@ -10,13 +10,21 @@ import (
 
 const keychainService = "dev.apresai.2ndbrain"
 
+// skipKeychainEnv lets tests neutralize the login Keychain without deleting
+// the developer's real item. Production never sets this.
+const skipKeychainEnv = "2NB_SKIP_KEYCHAIN"
+
+func keychainLookupEnabled() bool {
+	return runtime.GOOS == "darwin" && os.Getenv(skipKeychainEnv) == ""
+}
+
 // envVarName returns the environment variable name for a provider's API key.
+// Note: for Gemini, 2nb strictly ignores GOOGLE_API_KEY and reads only
+// GEMINI_API_KEY.
 func envVarName(provider string) string {
 	switch provider {
-	case "openrouter":
-		return "OPENROUTER_API_KEY"
-	case "bedrock":
-		return "AWS_BEARER_TOKEN_BEDROCK"
+	case "gemini":
+		return "GEMINI_API_KEY"
 	default:
 		return strings.ToUpper(provider) + "_API_KEY"
 	}
@@ -25,8 +33,8 @@ func envVarName(provider string) string {
 // GetAPIKey retrieves the API key for a provider.
 // Checks environment variables first, then macOS Keychain.
 func GetAPIKey(provider string) (string, error) {
-	if provider == "bedrock" || provider == "ollama" {
-		return "", nil // these don't use API keys
+	if provider == "llama-local" {
+		return "", nil // local provider does not use API keys
 	}
 
 	envName := envVarName(provider)
@@ -49,8 +57,8 @@ func GetAPIKey(provider string) (string, error) {
 // HasAPIKey checks whether an API key is available for a provider
 // without exposing the key value.
 func HasAPIKey(provider string) bool {
-	if provider == "bedrock" || provider == "ollama" {
-		return true // these don't use API keys
+	if provider == "llama-local" {
+		return true // local provider does not use API keys
 	}
 	key, err := GetAPIKey(provider)
 	return err == nil && key != ""

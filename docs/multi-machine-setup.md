@@ -22,10 +22,7 @@ catalog plus any saved calibration), `index.db` (BM25 + embeddings), and the loc
 ### Machine-local (outside the vault, never ports automatically)
 
 - The `2nb` binary, and the SecondBrain dashboard app. Install per machine via Homebrew.
-- **AI credentials:** `~/.config/2nb/bedrock.json` (region + bearer token; written by
-  Settings or `2nb config bedrock`), or `AWS_BEARER_TOKEN_BEDROCK`, or the macOS Keychain
-  (`2nb config set-key bedrock`, still read as a fallback), or `~/.aws` SigV4 credentials.
-  The file is machine-local and is not part of the vault. Do not copy it into a git repo.
+- **AI credentials:** Google Gemini API key stored in the macOS Keychain (`2nb config set-key gemini`) or exported as `GEMINI_API_KEY` (never `GOOGLE_API_KEY`), or Vertex AI via `ai.gemini.project` plus Google ADC (`gcloud auth application-default login`). Credentials are machine-local and are not stored in the vault. Do not copy secrets into a git repo.
 - **MCP server wiring** in `~/.claude.json` and the equivalent client configs.
 - **The agent skill** in `~/.claude/skills` and other agent skill directories.
 
@@ -37,9 +34,10 @@ brew install apresai/tap/twonb
 brew install --cask apresai/tap/secondbrain   # optional
 
 # 2. Give it AI credentials (pick one)
-2nb config bedrock --set --region us-east-1 --token-stdin
-#   ...or paste the token in the dashboard Settings window (Cmd+,)
-#   ...or configure ~/.aws SigV4 credentials
+2nb config set-key gemini
+#   ...or export GEMINI_API_KEY="AIza..."
+#   ...or configure Vertex AI: gcloud auth application-default login && 2nb config set ai.gemini.project <your-gcp-project-id>
+#   ...or use offline Local Gemma: 2nb ai setup (choose llama-local)
 
 # 3. Wire up the skill + MCP server for your AI clients
 2nb setup --all                                # or --client claude-code|warp|codex|...
@@ -53,10 +51,7 @@ brew install --cask apresai/tap/secondbrain   # optional
 
 ## Gotcha: a stale similarity threshold that ported
 
-If a file-synced vault carries a pre-flip saved calibration (for Nova, the old symmetric
-`0.65`), `2nb ai` warns and semantic search silently degrades to BM25-only. The asymmetric
-query purpose collapsed the cosine scale (true-match cosine p50 is roughly `0.34`), so `0.65`
-now rejects every real match. See [search-tuning.md](search-tuning.md) for the full rationale.
+If a file-synced vault carries a stale saved calibration that does not match your current embedding model, `2nb ai` warns and semantic search can degrade to BM25-only (both `gemini-embedding-2` and `embeddinggemma-2` recommend `0.60`; legacy `embeddinggemma-300m` recommends `0.35`). See [search-tuning.md](search-tuning.md) for the full rationale.
 
 **A stale threshold can live in two files, and only one of them ports.** The per-vault
 `<vault>/.2ndbrain/models.yaml` travels with the vault; `~/.config/2nb/models.yaml` is
@@ -67,7 +62,7 @@ resolved, so start from what it prints.
 Fix it on the machine that inherited the stale value:
 
 ```bash
-2nb config set ai.similarity_threshold 0.25    # vault config wins over the saved calibration
+2nb config set ai.similarity_threshold 0.60    # vault config wins over the saved calibration
 2nb models calibrate --save                     # re-derive a correct calibration, or
 #   remove the recommended_similarity_threshold line from the row 2nb ai named
 #   (<vault>/.2ndbrain/models.yaml or ~/.config/2nb/models.yaml)

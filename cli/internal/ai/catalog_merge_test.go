@@ -8,7 +8,7 @@ import (
 )
 
 func TestBuildModelList_VerifiedOnly(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	ctx := context.Background()
 	result, err := BuildModelList(ctx, MergedListOptions{
 		Config: DefaultAIConfig(),
@@ -26,8 +26,8 @@ func TestBuildModelList_VerifiedOnly(t *testing.T) {
 
 func TestMergedModelListJSONIncludesWarnings(t *testing.T) {
 	data, err := json.Marshal(MergedModelList{
-		Verified: []ModelInfo{{ID: "m", Provider: "bedrock", Type: "generation"}},
-		Warnings: []string{"openrouter discovery failed: bad key"},
+		Verified: []ModelInfo{{ID: "m", Provider: "gemini", Type: "generation"}},
+		Warnings: []string{"gemini discovery failed: bad key"},
 	})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
@@ -38,9 +38,9 @@ func TestMergedModelListJSONIncludesWarnings(t *testing.T) {
 }
 
 func TestBuildModelList_ActiveMarking(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	ctx := context.Background()
-	cfg := DefaultAIConfig() // bedrock, haiku, nova embed
+	cfg := DefaultAIConfig()
 	result, err := BuildModelList(ctx, MergedListOptions{Config: cfg})
 	if err != nil {
 		t.Fatalf("BuildModelList: %v", err)
@@ -66,7 +66,10 @@ func TestBuildModelList_ActiveMarking(t *testing.T) {
 
 func TestBuildModelList_DerivedPickerFields(t *testing.T) {
 	setupHome(t)
-	result, err := BuildModelList(context.Background(), MergedListOptions{Config: DefaultAIConfig()})
+	result, err := BuildModelList(context.Background(), MergedListOptions{
+		Config:                   DefaultAIConfig(),
+		IncludeDisabledProviders: true,
+	})
 	if err != nil {
 		t.Fatalf("BuildModelList: %v", err)
 	}
@@ -86,73 +89,30 @@ func TestBuildModelList_DerivedPickerFields(t *testing.T) {
 	}
 }
 
-func TestCatalogCompatibility_BedrockUnsupportedReason(t *testing.T) {
-	ok, reason := catalogCompatibility(ModelInfo{
-		ID:       "amazon.nova-canvas-v1:0",
-		Provider: "bedrock",
-		Type:     "generation",
-	})
-	if ok {
-		t.Fatal("nova canvas should be incompatible with text generation")
-	}
-	if reason == "" {
-		t.Fatal("expected compatibility reason")
-	}
-}
-
-// TestCatalogCompatibility_MantleStrategy verifies the mantle gate: a model
-// resolved to the bedrock-mantle Responses plane is compatible iff it is a
-// generation model, and never falls through to the classic-Bedrock allowlist
-// (which would reject the openai./xai. IDs it can't know about).
-func TestCatalogCompatibility_MantleStrategy(t *testing.T) {
-	ok, reason := catalogCompatibility(ModelInfo{
-		ID:             "openai.gpt-5.5",
-		Provider:       "bedrock",
-		Type:           "generation",
-		InvokeStrategy: StrategyBedrockMantleResponses,
-	})
-	if !ok {
-		t.Errorf("mantle generation model should be compatible, got reason %q", reason)
-	}
-
-	for _, typ := range []string{"embedding", "rerank"} {
-		ok, reason := catalogCompatibility(ModelInfo{
-			ID:             "xai.grok-4.3",
-			Provider:       "bedrock",
-			Type:           typ,
-			InvokeStrategy: StrategyBedrockMantleResponses,
-		})
+func TestCatalogCompatibility_RemovedProvidersIncompatible(t *testing.T) {
+	for _, p := range []string{"bedrock", "openrouter", "ollama"} {
+		ok, reason := catalogCompatibility(ModelInfo{ID: "m", Provider: p, Type: "generation"})
 		if ok {
-			t.Errorf("mantle %s model should be incompatible", typ)
-			continue
+			t.Errorf("provider %q should be incompatible", p)
 		}
-		if reason != "mantle models are generation-only in 2nb" {
-			t.Errorf("mantle %s reason = %q", typ, reason)
+		if reason == "" {
+			t.Errorf("provider %q should include compatibility reason", p)
 		}
 	}
-
-	// Classic models are unaffected: the allowlist still decides.
-	if ok, _ := catalogCompatibility(ModelInfo{
-		ID:       "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-		Provider: "bedrock",
-		Type:     "generation",
-	}); !ok {
-		t.Error("classic supported model should stay compatible")
-	}
-	if ok, _ := catalogCompatibility(ModelInfo{
-		ID:       "amazon.nova-canvas-v1:0",
-		Provider: "bedrock",
-		Type:     "generation",
-	}); ok {
-		t.Error("classic unsupported model should stay incompatible")
+	for _, p := range []string{"gemini", "llama-local"} {
+		ok, reason := catalogCompatibility(ModelInfo{ID: "m", Provider: p, Type: "generation"})
+		if !ok {
+			t.Errorf("provider %q should be compatible, got reason %q", p, reason)
+		}
 	}
 }
 
 func TestBuildModelList_Sorting(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	ctx := context.Background()
 	result, err := BuildModelList(ctx, MergedListOptions{
-		Config: DefaultAIConfig(),
+		Config:                   DefaultAIConfig(),
+		IncludeDisabledProviders: true,
 	})
 	if err != nil {
 		t.Fatalf("BuildModelList: %v", err)
@@ -204,12 +164,12 @@ func TestIsActiveModel(t *testing.T) {
 		},
 		{
 			name:   "wrong provider",
-			model:  ModelInfo{Provider: "ollama", Type: "generation", ID: cfg.GenerationModel},
+			model:  ModelInfo{Provider: "llama-local", Type: "generation", ID: cfg.GenerationModel},
 			expect: false,
 		},
 		{
 			name:   "wrong model",
-			model:  ModelInfo{Provider: "bedrock", Type: "generation", ID: "some-other-model"},
+			model:  ModelInfo{Provider: "gemini", Type: "generation", ID: "some-other-model"},
 			expect: false,
 		},
 	}
@@ -226,20 +186,20 @@ func TestIsActiveModel(t *testing.T) {
 
 func TestSortModels(t *testing.T) {
 	models := []ModelInfo{
-		{Provider: "ollama", Type: "generation", ID: "gemma3:4b"},
-		{Provider: "bedrock", Type: "generation", ID: "z-model"},
-		{Provider: "bedrock", Type: "embedding", ID: "a-embed"},
-		{Provider: "bedrock", Type: "generation", ID: "a-model"},
-		{Provider: "ollama", Type: "embedding", ID: "nomic"},
+		{Provider: "llama-local", Type: "generation", ID: "gemma4-e2b"},
+		{Provider: "gemini", Type: "generation", ID: "z-model", ReleaseDate: "2026-01-01"},
+		{Provider: "gemini", Type: "embedding", ID: "a-embed"},
+		{Provider: "gemini", Type: "generation", ID: "a-model", ReleaseDate: "2026-10-01"},
+		{Provider: "llama-local", Type: "embedding", ID: "embeddinggemma-2"},
 	}
 	sortModels(models)
 
 	expected := []string{
-		"bedrock/embedding/a-embed",
-		"bedrock/generation/a-model",
-		"bedrock/generation/z-model",
-		"ollama/embedding/nomic",
-		"ollama/generation/gemma3:4b",
+		"gemini/embedding/a-embed",
+		"gemini/generation/a-model",
+		"gemini/generation/z-model",
+		"llama-local/embedding/embeddinggemma-2",
+		"llama-local/generation/gemma4-e2b",
 	}
 	for i, m := range models {
 		got := m.Provider + "/" + m.Type + "/" + m.ID
@@ -249,13 +209,9 @@ func TestSortModels(t *testing.T) {
 	}
 }
 
-// TestBuildModelList_EnabledOnly_FiltersDisabled verifies that when EnabledOnly
-// is true, entries whose Enabled field is explicitly false are excluded, while
-// nil-Enabled entries (the default for untouched builtins) remain present.
 func TestBuildModelList_EnabledOnly_FiltersDisabled(t *testing.T) {
 	setupHome(t)
 
-	// Pick the first builtin model and disable it in the user catalog.
 	builtin := BuiltinCatalog()
 	if len(builtin) == 0 {
 		t.Skip("no builtin catalog entries")
@@ -281,18 +237,14 @@ func TestBuildModelList_EnabledOnly_FiltersDisabled(t *testing.T) {
 		t.Fatalf("BuildModelList: %v", err)
 	}
 
-	// The disabled entry must be absent.
 	for _, m := range result.Verified {
 		if m.Provider == target.Provider && m.ID == target.ID {
 			t.Errorf("disabled model %s/%s appeared in EnabledOnly list", target.Provider, target.ID)
 		}
 	}
-
-	// Other builtin models (nil Enabled) must remain.
 	if len(result.Verified) == 0 {
-		t.Error("all models were filtered — nil-Enabled entries should survive EnabledOnly")
+		t.Error("all models were filtered; nil-Enabled entries should survive EnabledOnly")
 	}
-	// Verify at least one nil-Enabled builtin is present.
 	foundNil := false
 	for _, m := range result.Verified {
 		if m.Enabled == nil {
@@ -305,8 +257,6 @@ func TestBuildModelList_EnabledOnly_FiltersDisabled(t *testing.T) {
 	}
 }
 
-// TestBuildModelList_EnabledOnly_False_IncludesAll verifies that when
-// EnabledOnly is false (the default), disabled models are still returned.
 func TestBuildModelList_EnabledOnly_False_IncludesAll(t *testing.T) {
 	setupHome(t)
 
@@ -329,7 +279,7 @@ func TestBuildModelList_EnabledOnly_False_IncludesAll(t *testing.T) {
 	ctx := context.Background()
 	result, err := BuildModelList(ctx, MergedListOptions{
 		Config:      DefaultAIConfig(),
-		EnabledOnly: false, // default — all models included
+		EnabledOnly: false,
 	})
 	if err != nil {
 		t.Fatalf("BuildModelList: %v", err)
@@ -350,39 +300,32 @@ func TestBuildModelList_EnabledOnly_False_IncludesAll(t *testing.T) {
 	}
 }
 
-// TestBuildModelList_DropsDisabledProvider verifies that a provider-level
-// disable silences every model from that provider, regardless of tier
-// or the per-model Enabled flag.
 func TestBuildModelList_DropsDisabledProvider(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
-	cfg := AIConfig{
-		Provider: "bedrock",
-		Bedrock:  BedrockConfig{Disabled: true},
-	}
+	setupHome(t)
+	cfg := DefaultAIConfig()
+	cfg.Gemini.Disabled = true
+	cfg.Llama.Disabled = false
 	got, err := BuildModelList(context.Background(), MergedListOptions{Config: cfg})
 	if err != nil {
 		t.Fatalf("BuildModelList: %v", err)
 	}
 	for _, m := range got.Verified {
-		if m.Provider == "bedrock" {
-			t.Errorf("bedrock entry %s leaked through disabled-provider filter", m.ID)
+		if m.Provider == "gemini" {
+			t.Errorf("gemini entry %s leaked through disabled-provider filter", m.ID)
 		}
 	}
-	// Non-disabled providers should still surface entries.
 	hasOther := false
 	for _, m := range got.Verified {
-		if m.Provider != "bedrock" {
+		if m.Provider == "llama-local" {
 			hasOther = true
 			break
 		}
 	}
 	if !hasOther {
-		t.Error("no non-bedrock entries surfaced — disabled filter may have dropped everything")
+		t.Error("no llama-local entries surfaced")
 	}
 }
 
-// TestProviderDisabled_UnknownNameIsFalse tripwires the switch so adding
-// a new provider requires touching ProviderDisabled.
 func TestProviderDisabled_UnknownNameIsFalse(t *testing.T) {
 	cfg := AIConfig{}
 	if cfg.ProviderDisabled("made-up") {
@@ -390,15 +333,13 @@ func TestProviderDisabled_UnknownNameIsFalse(t *testing.T) {
 	}
 }
 
-// TestProviderDisabled_EachProviderToggles verifies each slot maps right.
 func TestProviderDisabled_EachProviderToggles(t *testing.T) {
 	cases := []struct {
 		name  string
 		apply func(*AIConfig)
 	}{
-		{"bedrock", func(c *AIConfig) { c.Bedrock.Disabled = true }},
-		{"openrouter", func(c *AIConfig) { c.OpenRouter.Disabled = true }},
-		{"ollama", func(c *AIConfig) { c.Ollama.Disabled = true }},
+		{"gemini", func(c *AIConfig) { c.Gemini.Disabled = true }},
+		{"llama-local", func(c *AIConfig) { c.Llama.Disabled = true }},
 	}
 	for _, tc := range cases {
 		cfg := AIConfig{}
@@ -406,7 +347,7 @@ func TestProviderDisabled_EachProviderToggles(t *testing.T) {
 		if !cfg.ProviderDisabled(tc.name) {
 			t.Errorf("ProviderDisabled(%q) = false after setting disabled=true", tc.name)
 		}
-		for _, other := range []string{"bedrock", "openrouter", "ollama"} {
+		for _, other := range []string{"gemini", "llama-local"} {
 			if other == tc.name {
 				continue
 			}
@@ -417,109 +358,30 @@ func TestProviderDisabled_EachProviderToggles(t *testing.T) {
 	}
 }
 
-// TestAdoptRoutingHints pins the shared fill-only-empty rule used by both the
-// discovery merge graft and the CLI probe save path.
 func TestAdoptRoutingHints(t *testing.T) {
-	mantle := ModelInfo{ID: "xai.grok-4.6", Provider: "bedrock",
-		InvokeStrategy: StrategyBedrockMantleResponses, Region: "us-west-2",
-		Endpoint: "https://bedrock-mantle.us-west-2.api.aws", ContextLen: 500000}
+	source := ModelInfo{
+		ID: "custom-model", Provider: "llama-local",
+		InvokeStrategy: StrategyLlamaChat,
+		Endpoint:       "http://127.0.0.1:8080",
+		ContextLen:     32768,
+	}
 
-	t.Run("empty entry adopts strategy, endpoint, contextlen, and mantle region", func(t *testing.T) {
-		entry := ModelInfo{ID: "xai.grok-4.6", Provider: "bedrock"}
-		AdoptRoutingHints(&entry, mantle)
-		if entry.InvokeStrategy != StrategyBedrockMantleResponses || entry.Region != "us-west-2" ||
-			entry.Endpoint != mantle.Endpoint || entry.ContextLen != 500000 {
+	t.Run("empty entry adopts strategy, endpoint, and contextlen", func(t *testing.T) {
+		entry := ModelInfo{ID: "custom-model", Provider: "llama-local"}
+		AdoptRoutingHints(&entry, source)
+		if entry.InvokeStrategy != StrategyLlamaChat || entry.Endpoint != source.Endpoint || entry.ContextLen != 32768 {
 			t.Fatalf("hints not adopted: %+v", entry)
 		}
 	})
 
 	t.Run("authored fields are never overwritten", func(t *testing.T) {
-		entry := ModelInfo{ID: "x", Provider: "bedrock",
-			InvokeStrategy: StrategyBedrockConverse, Region: "eu-west-1", ContextLen: 8192}
-		AdoptRoutingHints(&entry, mantle)
-		if entry.InvokeStrategy != StrategyBedrockConverse || entry.Region != "eu-west-1" || entry.ContextLen != 8192 {
+		entry := ModelInfo{
+			ID: "custom-model", Provider: "llama-local",
+			InvokeStrategy: StrategyLlamaEmbeddings, Endpoint: "http://127.0.0.1:9000", ContextLen: 8192,
+		}
+		AdoptRoutingHints(&entry, source)
+		if entry.InvokeStrategy != StrategyLlamaEmbeddings || entry.Endpoint != "http://127.0.0.1:9000" || entry.ContextLen != 8192 {
 			t.Fatalf("authored fields clobbered: %+v", entry)
 		}
 	})
-
-	// This subtest used to assert the OPPOSITE: that a classic region was
-	// never adopted, because region was a mutable pin owned by
-	// persistProbedRegion. Under route identity region is part of the key, and
-	// that rule meant a classic per-region route could not be persisted at
-	// all — `discover --add` printed `x@classic/us-east-2` and stored
-	// `x@classic`, so the three-region classic sweep produced rows the user
-	// catalog could never hold.
-	t.Run("a classic region is adopted, because region is identity", func(t *testing.T) {
-		entry := ModelInfo{ID: "x", Provider: "bedrock"}
-		classic := ModelInfo{ID: "x", Provider: "bedrock", Plane: PlaneClassic, Region: "us-east-2"}
-		AdoptRoutingHints(&entry, classic)
-		if entry.Region != "us-east-2" || entry.Plane != PlaneClassic {
-			t.Fatalf("classic route not adopted, so it could never be persisted: %+v", entry)
-		}
-	})
-
-	t.Run("authored mantle strategy with empty region adopts the region", func(t *testing.T) {
-		entry := ModelInfo{ID: "x", Provider: "bedrock", InvokeStrategy: StrategyBedrockMantleResponses}
-		AdoptRoutingHints(&entry, mantle)
-		if entry.Region != "us-west-2" {
-			t.Fatalf("mantle region not adopted onto authored mantle entry: %+v", entry)
-		}
-	})
-}
-
-// TestMergeDiscoveredStrippedRowIsSupersededNotGrafted pins the route-era cure
-// for the 2026-08-21 live incident.
-//
-// Before routes, a user row whose routing had been stripped by a pre-0.19.0
-// save clobber SHADOWED its own cure: it matched the discovered row on
-// (provider, id), so the discovery result was folded into the broken row and
-// the hints had to be grafted back onto it. That graft was delicate, and until
-// it ran the row probed a mantle-only id over classic Converse.
-//
-// With route identity the fix is structural rather than delicate: the
-// discovered mantle endpoint is a DIFFERENT route from the region-less
-// template, so it arrives as its own fully-routed row and cannot be shadowed.
-// The stale template then retires via dropSupersededUnpinned. Nothing has to
-// be repaired in place.
-func TestMergeDiscoveredStrippedRowIsSupersededNotGrafted(t *testing.T) {
-	stripped := ModelInfo{ID: "xai.grok-4.6", Provider: "bedrock", Type: "generation", Tier: TierUserVerified}
-	authored := ModelInfo{ID: "openai.gpt-5.5", Provider: "bedrock", Type: "generation", Plane: PlaneMantle,
-		InvokeStrategy: StrategyBedrockMantleResponses, Region: "us-east-2"}
-	catalog := []ModelInfo{stripped, authored}
-
-	discovered := []ModelInfo{
-		// The real mantle endpoint for the stripped id.
-		{ID: "xai.grok-4.6", Provider: "bedrock", Type: "generation", Plane: PlaneMantle,
-			InvokeStrategy: StrategyBedrockMantleResponses, Region: "us-west-2"},
-		// A different region of an authored route: also its own row, and it
-		// must not disturb the authored one.
-		{ID: "openai.gpt-5.5", Provider: "bedrock", Type: "generation", Plane: PlaneMantle,
-			InvokeStrategy: StrategyBedrockMantleResponses, Region: "us-west-2"},
-	}
-
-	unverified := mergeDiscovered(catalog, discovered)
-
-	// Both discovered endpoints are new ROUTES, so both surface.
-	if len(unverified) != 2 {
-		t.Fatalf("unverified = %+v, want both discovered routes", unverified)
-	}
-	for _, m := range unverified {
-		if m.Plane != PlaneMantle || m.Region == "" {
-			t.Errorf("discovered row lost its route: %+v", m.Route())
-		}
-	}
-	// The authored route keeps its own region: a sibling region's listing
-	// must never repoint it.
-	if catalog[1].Region != "us-east-2" {
-		t.Fatalf("authored route was clobbered by a sibling region: %+v", catalog[1])
-	}
-	// The stripped template is retired by the concrete route, so it can no
-	// longer shadow it.
-	pinned := pinnedRoutePlanes(catalog, unverified)
-	kept := dropSupersededUnpinned(catalog, pinned)
-	for _, m := range kept {
-		if m.ID == "xai.grok-4.6" && m.Region == "" {
-			t.Errorf("region-less template survived alongside its concrete route: %+v", m)
-		}
-	}
 }

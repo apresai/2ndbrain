@@ -27,35 +27,31 @@ var (
 var modelsDiscoverCmd = &cobra.Command{
 	Use:   "discover",
 	Short: "List vendor-discovered models with cache age and a NEW/GONE diff",
-	Long: `Discovery as a verb: enumerate every model the vendor planes list that is
+	Long: `Discovery as a verb: enumerate every model the vendor APIs list that is
 not yet in your catalog, say how old each cached listing is, and call out
 what is NEW (or gone) since the last check.
 
 The default run reads through the 24h discovery cache (a cold or stale cache
-triggers a live walk that re-warms it) and reports per-source ages: the
-classic Bedrock control-plane listing per included region, and the mantle
-plane's /v1/models listing per documented mantle region. --refresh drops the
-cached listings first, forcing a live walk now.
+triggers a live walk that re-warms it) and reports per-source ages. --refresh
+drops the cached listings first, forcing a live walk now.
 
 The NEW/GONE diff compares against a machine-local seen baseline
-(discovery-seen-bedrock-<profile>.json in the discovery cache dir; not the
-vault, so a synced vault can never mis-badge models on another machine). The
-first run seeds the baseline silently: it reports the pool with no NEW badge.
+(discovery-seen.json in the discovery cache dir; not the vault, so a synced
+vault can never mis-badge models on another machine). The first run seeds the
+baseline silently: it reports the pool with no NEW badge.
 
---add <id> persists a discovered row into the user catalog WITH its routing
-(invoke strategy + region), so an explicit mantle-listed id stops silently
-classic-probing: after --add, plain 2nb models test <id> and every invoke
-route over the right plane. A bare id that two providers both list is
-refused; qualify it as 'provider|id' (quoted: | is a shell pipe). The entry stays tier=unverified until a probe
-passes. --validate probes the added ids immediately (cost-gated like
-2nb models verify; --yes for non-interactive).`,
+--add <id> persists a discovered row into the user catalog. A bare id that
+two providers both list is refused; qualify it as 'provider|id' (quoted: | is
+a shell pipe). The entry stays tier=unverified until a probe passes.
+--validate probes the added ids immediately (cost-gated like 2nb models verify;
+--yes for non-interactive).`,
 	Args: cobra.NoArgs,
 	RunE: runModelsDiscover,
 }
 
 func init() {
 	modelsDiscoverCmd.Flags().BoolVar(&discoverRefresh, "refresh", false, "Drop the cached listings and perform a live discovery walk now")
-	modelsDiscoverCmd.Flags().StringVar(&discoverProvider, "provider", "", "Filter discovered models by provider: gemini, bedrock, openrouter, ollama")
+	modelsDiscoverCmd.Flags().StringVar(&discoverProvider, "provider", "", "Filter discovered models by provider: gemini, llama-local")
 	modelsDiscoverCmd.Flags().StringSliceVar(&discoverAdd, "add", nil, "Persist a discovered model id into the user catalog with its routing (repeatable; qualify as provider|id when two providers list the same id)")
 	modelsDiscoverCmd.Flags().BoolVar(&discoverValidate, "validate", false, "Probe the ids named by --add immediately (cost-gated like models verify)")
 	modelsDiscoverCmd.Flags().BoolVar(&discoverYes, "yes", false, "Skip the interactive probe-cost confirmation")
@@ -143,7 +139,7 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 	}
 
 	sources := ai.DiscoveryCacheAgesForConfig(v.Config.AI)
-	seen, seenErr := ai.LoadDiscoverySeen(v.Config.AI.Bedrock)
+	seen, seenErr := ai.LoadDiscoverySeen()
 	if seenErr != nil {
 		// The baseline is a convenience; a read failure degrades to first-run
 		// seeding rather than failing the listing.
@@ -166,7 +162,7 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 	// NextSeenKeys whenever the save proceeds.
 	baselineSaved := discoverBaselineSavable(diff.FirstRun, fullPool, failed)
 	if baselineSaved {
-		if saveErr := ai.SaveDiscoverySeen(v.Config.AI.Bedrock, ai.NextSeenKeys(fullPool, seen, failed)); saveErr != nil {
+		if saveErr := ai.SaveDiscoverySeen(ai.NextSeenKeys(fullPool, seen, failed)); saveErr != nil {
 			fmt.Fprintf(os.Stderr, "warning: save discovery baseline: %v\n", saveErr)
 			baselineSaved = false
 		}
@@ -259,7 +255,7 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 // forms: an unfollowable instruction, because the only thing distinguishing
 // the candidates was a route the message could not express.
 func discoverMatchAddID(list []ai.ModelInfo, id string) []*ai.ModelInfo {
-	ref, err := ai.ParseRouteRef(id)
+	ref, err := parseModelRef(id, "")
 	if err != nil {
 		return nil
 	}
@@ -391,10 +387,9 @@ func discoverValidateModels(ctx context.Context, v *vault.Vault, scope ai.UserCa
 		}
 	}
 
-	regions := ai.ResolveBedrockRegions(v.Config.AI.Bedrock)
 	results := make([]*ai.TestProbeResult, 0, len(candidates))
 	total := len(candidates)
-	probeModelsConcurrentlyRegions(ctx, v.Config.AI, v.Root, candidates, regions, func(n int, m ai.ModelInfo, result *ai.TestProbeResult, err error) {
+	probeModelsConcurrently(ctx, v.Config.AI, v.Root, candidates, func(n int, m ai.ModelInfo, result *ai.TestProbeResult, err error) {
 		if err != nil {
 			result = &ai.TestProbeResult{
 				ModelID: m.ID, Provider: m.Provider, Type: m.Type,
@@ -529,21 +524,7 @@ func printDiscoverListing(report discoverReport, baselineSaved bool) {
 // three identical-looking "classic" lines, which reads as a duplicate bug and
 // hides the very distinction the listing exists to show.
 func discoverRouteLabel(m ai.ModelInfo) string {
-	if m.Provider != "bedrock" {
-		return m.Provider
-	}
-	plane := string(m.Plane)
-	if plane == "" {
-		if m.InvokeStrategy == ai.StrategyBedrockMantleResponses {
-			plane = string(ai.PlaneMantle)
-		} else {
-			plane = string(ai.PlaneClassic)
-		}
-	}
-	if m.Region != "" {
-		return plane + " " + m.Region
-	}
-	return plane
+	return m.Provider
 }
 
 // formatSourceAge renders one source's freshness: "just now", "3h ago",

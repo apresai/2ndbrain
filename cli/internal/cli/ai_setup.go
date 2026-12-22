@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"strconv"
@@ -25,15 +24,15 @@ var (
 var aiSetupCmd = &cobra.Command{
 	Use:   "setup",
 	Short: "Guided AI provider setup wizard",
-	Long:  "Interactive wizard to configure Google Gemini, Bedrock, OpenRouter, Ollama, or bundled local models. Validates credentials, helps pick models, and tests connectivity. Use flags to skip prompts.",
+	Long:  "Interactive wizard to configure Google Gemini or bundled Local Gemma (llama-local) models. Validates credentials, helps pick models, and tests connectivity. Use flags to skip prompts.",
 	Example: `  2nb ai setup                                      # interactive
-  2nb ai setup --provider ollama                    # skip provider prompt
-  2nb ai setup --provider bedrock --embedding-model amazon.titan-embed-text-v2:0`,
+  2nb ai setup --provider llama-local               # skip provider prompt
+  2nb ai setup --provider gemini --embedding-model gemini-embedding-2`,
 	RunE: runAISetup,
 }
 
 func init() {
-	aiSetupCmd.Flags().StringVar(&setupProvider, "provider", "", "AI provider: gemini, bedrock, openrouter, ollama, llama-local")
+	aiSetupCmd.Flags().StringVar(&setupProvider, "provider", "", "AI provider: gemini, llama-local")
 	aiSetupCmd.Flags().StringVar(&setupEmbeddingModel, "embedding-model", "", "Embedding model ID")
 	aiSetupCmd.Flags().StringVar(&setupGenerationModel, "generation-model", "", "Generation model ID")
 	_ = aiSetupCmd.RegisterFlagCompletionFunc("provider", completeProviders)
@@ -63,19 +62,19 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 	provider := setupProvider
 	if provider == "" {
 		fmt.Println("Select AI provider:")
-		fmt.Println("  1) gemini      — Google Gemini (GCP / Vertex AI): Gemini 4 Hydrogen + Gemini Embedding 2 (default, recommended)")
-		fmt.Println("  2) bedrock     — AWS Bedrock: Claude Haiku 4.5 + Nova embeddings")
-		fmt.Println("  3) openrouter  — OpenRouter API (opt-in; many models, pay-per-token)")
-		fmt.Println("  4) ollama      — Local models via Ollama (opt-in; free + private, requires install)")
-		fmt.Println("  5) llama-local — Bundled Gemma models via llama.cpp (opt-in; fully offline, no API key; downloads ~3-8 GB)")
-		choice := promptChoice(scanner, "Choice", 5)
-		provider = []string{"gemini", "bedrock", "openrouter", "ollama", "llama-local"}[choice-1]
+		fmt.Println("  1) gemini      : Google Gemini (Developer API or Vertex AI): Gemini 4 Hydrogen + Gemini Embedding 2 (default, recommended)")
+		fmt.Println("  2) llama-local : Bundled Gemma models via llama.cpp (opt-in; fully offline, no API key; downloads ~3-8 GB)")
+		choice := promptChoice(scanner, "Choice", 2)
+		provider = []string{"gemini", "llama-local"}[choice-1]
 	}
 
 	switch provider {
-	case "gemini", "bedrock", "openrouter", "ollama", "llama-local":
+	case "gemini", "llama-local":
 	default:
-		return fmt.Errorf("invalid provider %q (use: gemini, bedrock, openrouter, ollama, llama-local)", provider)
+		if ai.IsRemovedProvider(provider) {
+			return fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", provider)
+		}
+		return fmt.Errorf("invalid provider %q (use: gemini, llama-local)", provider)
 	}
 	cfg.Provider = provider
 	// Clear per-slot overrides so switching the unified provider never leaves
@@ -83,17 +82,11 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 	cfg.EmbeddingProvider = ""
 	cfg.GenerationProvider = ""
 	cfg.Rerank.Provider = ""
-	// Enable the chosen provider: the opt-in providers ship disabled, so
+	// Enable the chosen provider: opt-in providers ship disabled, so
 	// selecting one here makes its models visible in selection UIs.
 	switch provider {
 	case "gemini":
 		cfg.Gemini.Disabled = false
-	case "bedrock":
-		cfg.Bedrock.Disabled = false
-	case "openrouter":
-		cfg.OpenRouter.Disabled = false
-	case "ollama":
-		cfg.Ollama.Disabled = false
 	case "llama-local":
 		cfg.Llama.Disabled = false
 	}
@@ -105,20 +98,8 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 		if err := setupGemini(ctx, scanner, &cfg); err != nil {
 			return err
 		}
-	case "bedrock":
-		if err := setupBedrock(ctx, scanner, &cfg); err != nil {
-			return err
-		}
-	case "openrouter":
-		if err := setupOpenRouter(scanner); err != nil {
-			return err
-		}
-	case "ollama":
-		if err := setupOllama(ctx, &cfg); err != nil {
-			return err
-		}
 	case "llama-local":
-		fmt.Println("No API key needed — models run locally via the bundled llama.cpp engine (2nb ai engine).")
+		fmt.Println("No API key needed: models run locally via the bundled llama.cpp engine (2nb ai engine).")
 	}
 
 	verifiedModels, err := loadVerifiedModelCatalog(ctx, cfg, v.Root)
@@ -193,13 +174,9 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 		cfg.Dimensions = dims
 	}
 
-	// For local providers, offer to pull the selected models if not present.
+	// For llama-local, offer to download the selected models if not present.
 	// This runs after model selection (not just in easy mode), so it covers the
 	// easy, custom, and --flag-driven paths uniformly with one prompt each.
-	if provider == "ollama" {
-		ollamaPullIfNeeded(scanner, embedID)
-		ollamaPullIfNeeded(scanner, genID)
-	}
 	if provider == "llama-local" {
 		llamaPullIfNeeded(scanner, embedID)
 		llamaPullIfNeeded(scanner, genID)
@@ -318,110 +295,6 @@ func setupGemini(ctx context.Context, scanner *bufio.Scanner, cfg *ai.AIConfig) 
 	return nil
 }
 
-func setupBedrock(ctx context.Context, scanner *bufio.Scanner, cfg *ai.AIConfig) error {
-	fmt.Println("\nChecking AWS credentials...")
-
-	if tok, src := ai.ResolveBedrockToken(); tok != "" {
-		fmt.Printf("  Found Bedrock API key (%s)\n", src)
-		if promptYN(scanner, "Use this key?", true) {
-			printBedrockModelAccessHint(ai.ResolveBedrockConfig(cfg.Bedrock).Region)
-			return nil
-		}
-		// Declined the bearer token; do not re-detect it via CheckBedrockCredentials.
-	} else if ai.CheckBedrockCredentials(ctx, cfg.Bedrock) {
-		fmt.Printf("  Found credentials (profile: %s, region: %s)\n", cfg.Bedrock.Profile, cfg.Bedrock.Region)
-		if promptYN(scanner, "Use these?", true) {
-			printBedrockModelAccessHint(cfg.Bedrock.Region)
-			return nil
-		}
-	}
-
-	// Prompt for profile and region.
-	profile := promptLine(scanner, fmt.Sprintf("AWS profile [%s]: ", cfg.Bedrock.Profile))
-	if profile != "" {
-		cfg.Bedrock.Profile = profile
-	}
-	region := promptLine(scanner, fmt.Sprintf("AWS region [%s]: ", cfg.Bedrock.Region))
-	if region != "" {
-		cfg.Bedrock.Region = region
-	}
-
-	fmt.Println("  Validating credentials...")
-	if !ai.CheckBedrockCredentials(ctx, cfg.Bedrock) {
-		return fmt.Errorf("AWS credentials not found for profile=%s region=%s.\n"+
-			"  Fix one of:\n"+
-			"    • paste a Bedrock API key in the dashboard Settings window\n"+
-			"    • 2nb config bedrock --set --region %s --token-stdin\n"+
-			"    • set AWS_BEARER_TOKEN_BEDROCK\n"+
-			"    • run `aws configure` (or `aws configure --profile %s`)\n"+
-			"    • set AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY (and AWS_REGION)",
-			cfg.Bedrock.Profile, cfg.Bedrock.Region, cfg.Bedrock.Region, cfg.Bedrock.Profile)
-	}
-	fmt.Println("  AWS credentials validated.")
-	printBedrockModelAccessHint(cfg.Bedrock.Region)
-	return nil
-}
-
-// printBedrockModelAccessHint reminds the user about the most common Bedrock
-// gotcha: credentials can be valid while model access is still locked. If the
-// model probe later returns access_denied, this is why. Wording aligned with
-// ai.RemediationFor(TestErrAccessDenied, "bedrock").
-func printBedrockModelAccessHint(region string) {
-	fmt.Printf("  Note: Bedrock requires per-model access. If a model test fails with\n"+
-		"  access_denied, request access under Bedrock → Model access (region: %s).\n"+
-		"  Newer frontier models can stay gated by AWS's staged rollout even when\n"+
-		"  the console shows access as granted; only an AWS Support case unblocks that.\n", region)
-}
-
-func setupOpenRouter(scanner *bufio.Scanner) error {
-	fmt.Println("\nChecking OpenRouter API key...")
-
-	if ai.HasAPIKey("openrouter") {
-		fmt.Println("  API key found.")
-		if promptYN(scanner, "Use existing key?", true) {
-			return nil
-		}
-	}
-
-	fmt.Println("  Get your key from https://openrouter.ai/keys")
-	key := promptLine(scanner, "Enter OpenRouter API key: ")
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return fmt.Errorf("no API key provided")
-	}
-	if err := ai.SetAPIKey("openrouter", key); err != nil {
-		return fmt.Errorf("store API key: %w", err)
-	}
-	fmt.Println("  API key stored in macOS Keychain.")
-	return nil
-}
-
-func setupOllama(ctx context.Context, cfg *ai.AIConfig) error {
-	fmt.Println("\nChecking Ollama...")
-
-	endpoint := cfg.Ollama.Endpoint
-	if endpoint == "" {
-		endpoint = "http://localhost:11434"
-	}
-
-	status := ai.CheckOllamaStatus(ctx, endpoint)
-
-	if !status.Installed {
-		fmt.Println("  Ollama is not installed.")
-		fmt.Println("  Install with: brew install ollama")
-		return fmt.Errorf("ollama not installed")
-	}
-	fmt.Printf("  Installed: %s\n", status.BinaryPath)
-
-	if !status.Running {
-		fmt.Println("  Ollama is not running.")
-		fmt.Println("  Start with: ollama serve")
-		return fmt.Errorf("ollama not running")
-	}
-	fmt.Printf("  Running at %s\n", endpoint)
-	return nil
-}
-
 // --- Model selection ---
 
 func pickModel(scanner *bufio.Scanner, catalog []ai.ModelInfo, provider, modelType string) (string, int) {
@@ -462,25 +335,6 @@ func pickModel(scanner *bufio.Scanner, catalog []ai.ModelInfo, provider, modelTy
 	choice := promptChoice(scanner, "Choice", len(models))
 	selected := models[choice-1]
 	return selected.ID, selected.Dimensions
-}
-
-func ollamaPullIfNeeded(scanner *bufio.Scanner, modelID string) {
-	ctx := context.Background()
-	models, err := ai.ListOllamaModels(ctx, http.DefaultClient, "http://localhost:11434")
-	if err != nil {
-		// Can't check — skip.
-		return
-	}
-	for _, m := range models {
-		if m.ID == modelID || strings.HasPrefix(m.ID, modelID+":") {
-			return // already pulled
-		}
-	}
-
-	fmt.Printf("\nModel %s is not pulled.\n", modelID)
-	if promptYN(scanner, "Pull now?", true) {
-		runOllamaPull(modelID)
-	}
 }
 
 // llamaPullIfNeeded downloads a bundled local model if it isn't already cached,
@@ -548,13 +402,6 @@ func persistProbe(vaultRoot string, result *ai.TestProbeResult) {
 	base := findBuiltinModel(result.Provider, result.ModelID)
 	entry := promotedEntry(base, result)
 	entry.InvokeStrategy = result.Strategy
-	// Stamp the probed route. promotedEntry copies none, so without this the
-	// save lands on a route that was never probed: it appends a second,
-	// route-less row for the model, which then permanently kills
-	// UserCatalogRouteToPreserve's unique-row fallback (the fallback that fixed
-	// the 2026-08-20 invoke_strategy-stripping regression), and
-	// dropSupersededUnpinned retires the very row this just reported as saved.
-	persistProbedRegion(&entry, result, "")
 	preserveUserFacts(ai.ScopeVault, vaultRoot, &entry)
 	preserveUserThreshold(ai.ScopeVault, vaultRoot, &entry)
 	// Wholesale: a passing probe records a complete fresh verdict.
@@ -612,12 +459,6 @@ func easyModeDefaults(provider string) (embedID, genID string, dims int) {
 	case "gemini":
 		d := ai.DefaultAIConfig()
 		return d.EmbeddingModel, d.GenerationModel, d.Dimensions
-	case "bedrock":
-		return "amazon.nova-2-multimodal-embeddings-v1:0", "us.anthropic.claude-haiku-4-5-20251001-v1:0", 1024
-	case "openrouter":
-		return "nvidia/llama-nemotron-embed-vl-1b-v2:free", "google/gemma-4-31b-it:free", 1024
-	case "ollama":
-		return "nomic-embed-text", "qwen2.5:0.5b", 768
 	case "llama-local":
 		// The bundled stack: EmbeddingGemma 2 + Gemma 4 E2B (the smaller,
 		// ~3.1 GB generation model). Users can switch to E4B for higher quality.
@@ -625,11 +466,4 @@ func easyModeDefaults(provider string) (embedID, genID string, dims int) {
 	default:
 		return "", "", 0
 	}
-}
-
-func runOllamaPull(model string) error {
-	cmd := exec.Command("ollama", "pull", model)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
 }

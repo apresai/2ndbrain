@@ -137,7 +137,6 @@ func TestGemini_NewGeminiClient_VertexWithoutProject(t *testing.T) {
 // TestGemini_NewGeminiClient_BYOKMissingKey ensures actionable guidance when
 // no project is configured and no GEMINI_API_KEY exists.
 func TestGemini_NewGeminiClient_BYOKMissingKey(t *testing.T) {
-	t.Setenv("2NB_BEDROCK_SKIP_KEYCHAIN", "1")
 	t.Setenv("2NB_SKIP_KEYCHAIN", "1")
 	t.Setenv("GOOGLE_API_KEY", "")
 	t.Setenv("GEMINI_API_KEY", "")
@@ -476,7 +475,7 @@ func TestGemini_RetryDelayAndObservability(t *testing.T) {
 }
 
 func TestGemini_InitGemini_LazyWithoutCredentials(t *testing.T) {
-	t.Setenv("2NB_BEDROCK_SKIP_KEYCHAIN", "1")
+	t.Setenv("2NB_SKIP_KEYCHAIN", "1")
 	t.Setenv("GEMINI_API_KEY", "")
 	t.Setenv("GOOGLE_API_KEY", "")
 	t.Setenv("GOOGLE_CLOUD_PROJECT", "")
@@ -537,7 +536,6 @@ func TestGemini_ResolveGCPLocation(t *testing.T) {
 
 func clearGeminiEnv(t *testing.T) {
 	t.Helper()
-	t.Setenv("2NB_BEDROCK_SKIP_KEYCHAIN", "1")
 	t.Setenv("2NB_SKIP_KEYCHAIN", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")

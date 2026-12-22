@@ -21,7 +21,7 @@ import (
 
 func TestPolishWrite_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	_, root := newContractVault(t)
@@ -69,7 +69,7 @@ func TestPolishWrite_E2E_Bedrock(t *testing.T) {
 
 func TestPolishWrite_DefaultLeavesFileUntouched_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	_, root := newContractVault(t)

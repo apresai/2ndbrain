@@ -1,11 +1,11 @@
 # User Guide: 2ndbrain AI native Knowledge Base
 
-This guide covers setting up, configuring, and using the 2ndbrain companion ecosystem to add AI capabilities (semantic search and RAG Q&A) to your Obsidian vault. AI runs on AWS Bedrock by default, with fully-local Ollama and OpenRouter available as opt-in alternatives.
+This guide covers setting up, configuring, and using the 2ndbrain companion ecosystem to add AI capabilities (semantic search and RAG Q&A) to your Obsidian vault. AI runs on Google Gemini by default, with fully offline Local Gemma (`llama-local`) available as an opt-in alternative.
 
 ## Ecosystem Components
 
 The 2ndbrain ecosystem consists of three parts:
-* Go CLI: Command line tool and MCP server that indexes your vault and runs the AI (AWS Bedrock by default; Ollama/OpenRouter opt-in).
+* Go CLI: Command line tool and MCP server that indexes your vault and runs the AI (Google Gemini by default; Local Gemma opt-in).
 * macOS App: Companion status dashboard (Home, Models, Notes, Testing, Health, Activity, Settings) with configuration in the Settings window (Cmd+,) and the sidebar's Settings entry. It is not an editor and never modifies your notes. Obsidian is the editor.
 * Obsidian Plugin: Thin community plugin that connects the Obsidian UI with the CLI.
 
@@ -55,8 +55,8 @@ open /Applications/SecondBrain.app
 ### Configuration and Status
 
 Configuration lives in Settings: the Settings window (**Cmd+,**) and the sidebar's last entry host the same four tabs (General, AI, Advanced, Integrations). The rest of the sidebar holds the status panels:
-* Home: Consolidated common-case screen with a vault card (an Obsidian-match badge and a plugin install/update row), an AI card (Bedrock + Claude Haiku 4.5 + Nova-2 with a ready dot and Test), an AI Clients summary (how many AI clients can reach this vault, linking to Settings → Integrations, where the per-client configuration lives), and an index card (doc/embedding counts, an "awaiting embedding" hint, and Sync / Re-embed All; notes edited in Obsidian re-index automatically).
-* Models: Pick Bedrock vendors (sticky), **Validate** (list + invoke), then choose Answers and Search from models this account can actually call. Cost and last-test latency sit on each row. Thinking depth (Off/Low/Medium/High) appears only for mantle models (Grok, GPT-5.5). The old full catalog lives behind a disclosure.
+* Home: Consolidated common-case screen with a vault card (an Obsidian-match badge and a plugin install/update row), an AI card (Google Gemini `gemini-4-hydrogen` + `gemini-embedding-2`, or Local Gemma, with a ready dot and Test), an AI Clients summary (how many AI clients can reach this vault, linking to Settings > Integrations, where the per-client configuration lives), and an index card (doc/embedding counts, an "awaiting embedding" hint, and Sync / Re-embed All; notes edited in Obsidian re-index automatically).
+* Models: Choose Generation and Embedding models from Google Gemini (Cloud) or Local Gemma (On-Device), independently per slot. Cost and last-test latency sit on each row. Thinking depth (`minimal`/`low`/`medium`/`high`/`xhigh`, depending on the Gemini 4 elemental model) appears for reasoning-capable models.
 * Notes: Scans for broken wikilinks and YAML frontmatter schema errors, with one-click repairs and guided link fixes.
 * Testing: Everything measurable in one destination: **Validate** (the Models tab's validation flow plus model discovery) · **Benchmarks** (per-model probes, favorites, a compare matrix) · **Performance** (index and query timings) · **Quality** (retrieval scorecard, answer grades, tuning sweep).
 * Health: **Vault** (path, document count, index coverage, embedding portability, stale notes) · **Updates** (app, CLI, and plugin versions against the latest release).
@@ -65,7 +65,7 @@ Configuration lives in Settings: the Settings window (**Cmd+,**) and the sidebar
 Settings (**Cmd+,**, or the sidebar's last entry) is where configuration lives:
 
 * General: the active vault (it follows Obsidian) and the Obsidian plugin.
-* AI: your provider, region, and API key — stored in `~/.config/2nb/bedrock.json`, which the dashboard and a terminal `2nb` both read, never in the vault. A new key is probed before it is saved (a rejected key does not replace a working one). **Test everything** calls the active models for real and tells you whether your key was accepted. Model *choice* lives on the Models tab after a vault is bound.
+* AI & Models: choose **Generation** and **Embeddings** independently (`Google Gemini (Cloud)` vs `Local Gemma (On-Device)`), and configure your Gemini API key (stored in the macOS Keychain via `2nb config set-key gemini`, never in the vault) or Vertex AI GCP project (`ai.gemini.project`). A new key is probed before it is saved (a rejected key does not replace a working one). **Test AI Connection** calls the active models for real via `2nb doctor --json`.
 * Advanced: the tuning knobs (similarity threshold, hybrid weights, RAG budgets, embed concurrency, and more).
 * Integrations: which AI tools can reach this vault, with a one-click Configure per client.
 
@@ -87,7 +87,7 @@ Then enable it: Settings → Community plugins → **2ndbrain AI**.
 
 On first enable, the plugin opens a setup wizard (also available via Command Palette → *2ndbrain AI: Setup wizard*):
 1. **Download 2nb CLI**: installs the binary into the plugin folder (macOS), or detects an existing `2nb` (e.g. from `brew install apresai/tap/2nb`).
-2. **Connect AI**: checks AWS Bedrock readiness; if your AWS credentials aren't set, it points you to `2nb ai setup`.
+2. **Connect AI**: checks Google Gemini (or Local Gemma) readiness; if credentials aren't set, it points you to `2nb ai setup`.
 3. **Index now**: builds the search index.
 
 ### Adjusting Settings

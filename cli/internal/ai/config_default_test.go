@@ -3,7 +3,7 @@ package ai
 import "testing"
 
 // TestDefaultAIConfig_Gemini pins the opinionated default: Google Gemini
-// with Gemini 4 Hydrogen + Gemini Embedding 2, and Ollama/OpenRouter opt-in.
+// with Gemini 4 Hydrogen + Gemini Embedding 2, and llama-local opt-in.
 func TestDefaultAIConfig_Gemini(t *testing.T) {
 	c := DefaultAIConfig()
 
@@ -22,8 +22,7 @@ func TestDefaultAIConfig_Gemini(t *testing.T) {
 	if c.Gemini.Disabled {
 		t.Error("Gemini should be enabled by default")
 	}
-	if !c.Ollama.Disabled || !c.OpenRouter.Disabled {
-		t.Errorf("Ollama and OpenRouter should be opt-in (disabled) by default; ollama=%v openrouter=%v",
-			c.Ollama.Disabled, c.OpenRouter.Disabled)
+	if !c.Llama.Disabled {
+		t.Errorf("llama-local should be opt-in (disabled) by default; llama=%v", c.Llama.Disabled)
 	}
 }

@@ -48,7 +48,7 @@ This is the costly eval (n answers + n x judges gradings); the estimate is
 gated by the shared --cost-cap.`,
 	Example: `  2nb eval answers                 # self-judged scorecard
   2nb eval answers --n 10 --yes
-  2nb eval answers --judges us.anthropic.claude-sonnet-4-6
+  2nb eval answers --judges gemini-4-neon
   2nb eval answers --json          # machine-readable AnswersReport`,
 	Args: cobra.NoArgs,
 	RunE: runEvalAnswers,
@@ -76,30 +76,18 @@ func estimateAnswersCostUSD(genM ai.ModelInfo, judges []ai.ModelInfo, n int) flo
 }
 
 // judgeGenerator builds a generation provider for a judge model ID, mirroring
-// the test-probe constructors (bedrock / openrouter / ollama by inference).
-// vaultRoot scopes user-catalog invoke-strategy lookups (mantle dispatch).
+// the test-probe constructors (gemini / llama-local by inference).
 func judgeGenerator(ctx context.Context, cfg ai.AIConfig, modelID, vaultRoot string) (ai.GenerationProvider, error) {
+	_ = vaultRoot
 	switch provider := ai.InferProvider(modelID); provider {
-	case "bedrock":
-		// Judge on the endpoint the model is actually served from. Building
-		// from cfg.Bedrock alone let catalog row order pick the region, so a
-		// jury could grade answers from a different endpoint than the one
-		// under evaluation.
-		route := ai.ResolveMeasurementRoute(cfg, modelID, vaultRoot)
-		return ai.NewBedrockGenerationForRoute(ctx, ai.ApplyRouteRegion(cfg.Bedrock, route), route, vaultRoot)
-	case "openrouter":
-		key, err := ai.GetAPIKey("openrouter")
-		if err != nil {
-			return nil, err
-		}
-		return ai.NewOpenRouterGenerator(key, modelID), nil
-	case "ollama":
-		endpoint := cfg.Ollama.Endpoint
-		if endpoint == "" {
-			endpoint = "http://localhost:11434"
-		}
-		return ai.NewOllamaGenerator(endpoint, modelID), nil
+	case "gemini":
+		return ai.NewGeminiGenerator(ctx, cfg.Gemini, modelID)
+	case "llama-local":
+		return ai.NewLlamaGenerator(modelID, cfg.Llama.GenEndpoint), nil
 	default:
+		if ai.IsRemovedProvider(provider) {
+			return nil, fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", provider)
+		}
 		return nil, fmt.Errorf("cannot infer provider for judge %q", modelID)
 	}
 }

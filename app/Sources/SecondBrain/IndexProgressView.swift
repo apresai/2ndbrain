@@ -235,7 +235,7 @@ struct IndexProgressView: View {
 
             if isReembed, let ai = appState.aiStatus, ai.embedAvailable {
                 let effectiveProvider = est?.provider ?? ai.effectiveEmbeddingProvider
-                let isCloud = est?.isCloud ?? (effectiveProvider != "llama-local" && effectiveProvider != "ollama")
+                let isCloud = est?.isCloud ?? (effectiveProvider != "llama-local")
                 if !isCloud {
                     Label("Runs on-device (\(ai.embeddingModel)) — $0.00 cloud cost.",
                           systemImage: "cpu")

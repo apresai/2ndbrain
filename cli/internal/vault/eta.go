@@ -13,8 +13,6 @@ func BaselineEmbedThroughput(provider string, concurrency int) (docsPerSec, char
 	switch provider {
 	case "llama-local":
 		docsPerSec, charsPerSec, warmupSec = 12.0, 18000.0, 0.6
-	case "ollama":
-		docsPerSec, charsPerSec, warmupSec = 6.0, 9000.0, 0.4
 	case "gemini":
 		docsPerSec, charsPerSec, warmupSec = 6.0, 16000.0, 0.3
 		if concurrency > 0 && concurrency != 4 {
@@ -22,8 +20,8 @@ func BaselineEmbedThroughput(provider string, concurrency int) (docsPerSec, char
 			docsPerSec *= scale
 			charsPerSec *= scale
 		}
-	default: // bedrock, openrouter, etc.
-		docsPerSec, charsPerSec, warmupSec = 4.5, 12000.0, 0.3
+	default:
+		docsPerSec, charsPerSec, warmupSec = 6.0, 16000.0, 0.3
 		if concurrency > 0 && concurrency != 4 {
 			scale := math.Max(0.5, math.Min(2.0, float64(concurrency)/4.0))
 			docsPerSec *= scale

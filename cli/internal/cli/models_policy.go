@@ -52,9 +52,9 @@ policy-disabled; they stay enabled with a warning instead.
 
 Policies live in models-policy.yaml (vault .2ndbrain/ or ~/.config/2nb/); a
 vault policy for a provider fully overrides the global one.`,
-	Example: `  2nb models policy set --provider bedrock --enable-only anthropic,deepseek
+	Example: `  2nb models policy set --provider gemini --enable-only google
   2nb models policy show
-  2nb models policy clear --provider bedrock`,
+  2nb models policy clear --provider gemini`,
 	Args: cobra.NoArgs,
 	// Default action when invoked without a subcommand: show policies.
 	RunE: runModelsPolicyShow,
@@ -68,9 +68,9 @@ enable/disable overrides for the provider so a stale bulk toggle cannot
 shadow the new policy (--keep-model-overrides opts out; overrides in the
 other scope are reported, never touched). --dry-run computes the per-vendor
 effect without writing anything.`,
-	Example: `  2nb models policy set --provider bedrock --enable-only anthropic
-  2nb models policy set --provider bedrock --enable-only anthropic,deepseek --scope global
-  2nb models policy set --provider bedrock --enable-only anthropic --dry-run --json`,
+	Example: `  2nb models policy set --provider gemini --enable-only google
+  2nb models policy set --provider llama-local --enable-only google,baai --scope global
+  2nb models policy set --provider gemini --enable-only google --dry-run --json`,
 	Args: cobra.NoArgs,
 	RunE: runModelsPolicySet,
 }
@@ -90,7 +90,7 @@ var modelsPolicyClearCmd = &cobra.Command{
 }
 
 func init() {
-	modelsPolicySetCmd.Flags().StringVar(&policySetProvider, "provider", "", "Provider the policy applies to: bedrock, openrouter, ollama (required)")
+	modelsPolicySetCmd.Flags().StringVar(&policySetProvider, "provider", "", "Provider the policy applies to: gemini, llama-local (required)")
 	modelsPolicySetCmd.Flags().StringVar(&policySetEnableOnly, "enable-only", "", "Comma-separated vendor slugs to keep enabled (e.g. anthropic,deepseek) (required)")
 	modelsPolicySetCmd.Flags().StringVar(&policySetScope, "scope", "vault", "Scope: vault (.2ndbrain/models-policy.yaml) or global (~/.config/2nb/models-policy.yaml)")
 	modelsPolicySetCmd.Flags().BoolVar(&policySetDryRun, "dry-run", false, "Compute the effect without writing anything")
@@ -371,7 +371,7 @@ func runModelsPolicyShow(cmd *cobra.Command, args []string) error {
 		} else {
 			fmt.Println("No vendor policies configured.")
 		}
-		fmt.Println("Set one with: 2nb models policy set --provider bedrock --enable-only anthropic")
+		fmt.Println("Set one with: 2nb models policy set --provider gemini --enable-only google")
 		return nil
 	}
 	for i, res := range results {
@@ -604,7 +604,7 @@ func sortedOverrideIDs(overrides map[string]bool) []string {
 // and an empty enable-only statement. Additive: configured-row semantics
 // are unchanged; this only fills the previously empty array.
 func syntheticPolicyVocabulary(ctx context.Context, cfg ai.AIConfig, vaultRoot, providerFilter string) []policyResult {
-	providers := []string{"bedrock", "openrouter", "ollama"}
+	providers := []string{"gemini", "llama-local"}
 	if providerFilter != "" {
 		providers = []string{providerFilter}
 	}

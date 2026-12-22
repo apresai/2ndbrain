@@ -740,10 +740,10 @@ func InitGemini(ctx context.Context, reg *Registry, cfg GeminiConfig, aiCfg AICo
 
 	provider, err := NewGeminiProvider(ctx, cfg, embedModel, genModel, embedDims)
 	if err != nil {
-		// Register a lazy provider (matching InitBedrock) so missing ambient
-		// credentials do not emit stderr warnings on non-AI JSON commands;
-		// readiness probes and invocations classify the credential failure
-		// cleanly via AvailableDetail and ensureClient.
+		// Register a lazy provider so missing ambient credentials do not emit
+		// stderr warnings on non-AI JSON commands; readiness probes and
+		// invocations classify the credential failure cleanly via
+		// AvailableDetail and ensureClient.
 		provider = NewGeminiProviderWithClient(nil, cfg, embedModel, genModel, embedDims)
 		provider.lazyInit = true
 	}

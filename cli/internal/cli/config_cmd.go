@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"math"
 	"os"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -192,14 +191,8 @@ func runConfigSet(cmd *cobra.Command, args []string) error {
 	embedModelChanged := ""
 	for _, pair := range pairs {
 		key, value := pair.Key, pair.Value
-		handled, err := applyModelSlotRoute(&staged, key, value)
-		if err != nil {
+		if err := setConfigValueWithRoot(&staged.Config.AI, key, value, v.Root); err != nil {
 			return err
-		}
-		if !handled {
-			if err := setConfigValueWithRoot(&staged.Config.AI, key, value, v.Root); err != nil {
-				return err
-			}
 		}
 		if key == "ai.dimensions" {
 			dimsExplicit = true
@@ -303,6 +296,9 @@ func readAPIKeyLine(r io.Reader) (string, error) {
 
 func runConfigSetKey(cmd *cobra.Command, args []string) error {
 	provider := args[0]
+	if ai.IsRemovedProvider(provider) {
+		return fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", provider)
+	}
 
 	fmt.Fprintf(os.Stderr, "Enter API key for %s: ", provider)
 	key, err := readAPIKeyLine(os.Stdin)
@@ -310,24 +306,10 @@ func runConfigSetKey(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if provider == "bedrock" {
-		if err := ai.UpdateBedrockFile("", &key, false); err != nil {
-			return err
-		}
-	}
-
 	if err := ai.SetAPIKey(provider, key); err != nil {
-		if provider == "bedrock" && runtime.GOOS != "darwin" {
-			fmt.Fprintf(os.Stderr, "Stored bedrock API key in %s\n", ai.BedrockFilePath())
-			return nil
-		}
 		return err
 	}
 
-	if provider == "bedrock" {
-		fmt.Fprintf(os.Stderr, "Stored bedrock API key in %s and macOS Keychain\n", ai.BedrockFilePath())
-		return nil
-	}
 	fmt.Fprintf(os.Stderr, "Stored %s API key in macOS Keychain\n", provider)
 	return nil
 }
@@ -341,11 +323,7 @@ var settableConfigKeys = []string{
 	"ai.embedding_provider",
 	"ai.generation_provider",
 	"ai.embedding_model",
-	"ai.embedding_plane",
-	"ai.embedding_region",
 	"ai.generation_model",
-	"ai.generation_plane",
-	"ai.generation_region",
 	"ai.dimensions",
 	"ai.task_preset",
 	"ai.llama.task_prefix",
@@ -359,8 +337,6 @@ var settableConfigKeys = []string{
 	"ai.rerank.enabled",
 	"ai.rerank.provider",
 	"ai.rerank.model",
-	"ai.rerank.plane",
-	"ai.rerank.region",
 	"ai.rerank.candidate_docs",
 	"ai.gemini.project",
 	"ai.gemini.location",
@@ -368,13 +344,6 @@ var settableConfigKeys = []string{
 	"ai.gemini.use_vertex_ai",
 	"ai.gemini.app_label",
 	"ai.gemini.disabled",
-	"ai.bedrock.profile",
-	"ai.bedrock.region",
-	"ai.bedrock.disabled",
-	"ai.openrouter.api_key_env",
-	"ai.openrouter.disabled",
-	"ai.ollama.endpoint",
-	"ai.ollama.disabled",
 	"ai.llama.disabled",
 	"ai.llama.engine_path",
 	"ai.llama.gen_endpoint",
@@ -396,16 +365,8 @@ func getConfigValue(cfg ai.AIConfig, key string) (string, error) {
 		return cfg.EffectiveGenerationProvider(), nil
 	case "ai.embedding_model":
 		return cfg.EmbeddingModel, nil
-	case "ai.embedding_plane":
-		return string(cfg.EmbeddingPlane), nil
-	case "ai.embedding_region":
-		return cfg.EmbeddingRegion, nil
 	case "ai.generation_model":
 		return cfg.GenerationModel, nil
-	case "ai.generation_plane":
-		return string(cfg.GenerationPlane), nil
-	case "ai.generation_region":
-		return cfg.GenerationRegion, nil
 	case "ai.dimensions":
 		return fmt.Sprintf("%d", cfg.Dimensions), nil
 	case "ai.task_preset", "ai.llama.task_prefix":
@@ -430,10 +391,6 @@ func getConfigValue(cfg ai.AIConfig, key string) (string, error) {
 		return cfg.EffectiveRerankProvider(), nil
 	case "ai.rerank.model":
 		return cfg.Rerank.Model, nil
-	case "ai.rerank.plane":
-		return string(cfg.Rerank.Plane), nil
-	case "ai.rerank.region":
-		return cfg.Rerank.Region, nil
 	case "ai.rerank.candidate_docs":
 		return strconv.Itoa(cfg.Rerank.CandidateDocs), nil
 	case "ai.gemini.project":
@@ -448,20 +405,6 @@ func getConfigValue(cfg ai.AIConfig, key string) (string, error) {
 		return cfg.Gemini.AppLabel, nil
 	case "ai.gemini.disabled":
 		return strconv.FormatBool(cfg.Gemini.Disabled), nil
-	case "ai.bedrock.profile":
-		return cfg.Bedrock.Profile, nil
-	case "ai.bedrock.region":
-		return cfg.Bedrock.Region, nil
-	case "ai.bedrock.disabled":
-		return strconv.FormatBool(cfg.Bedrock.Disabled), nil
-	case "ai.openrouter.api_key_env":
-		return cfg.OpenRouter.APIKeyEnv, nil
-	case "ai.openrouter.disabled":
-		return strconv.FormatBool(cfg.OpenRouter.Disabled), nil
-	case "ai.ollama.endpoint":
-		return cfg.Ollama.Endpoint, nil
-	case "ai.ollama.disabled":
-		return strconv.FormatBool(cfg.Ollama.Disabled), nil
 	case "ai.llama.disabled":
 		return strconv.FormatBool(cfg.Llama.Disabled), nil
 	case "ai.llama.engine_path":
@@ -484,6 +427,9 @@ func setSlotProvider(cfg *ai.AIConfig, dst *string, value string) error {
 		return nil
 	}
 	if !ai.IsKnownProvider(v) {
+		if ai.IsRemovedProvider(v) {
+			return fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", v)
+		}
 		return fmt.Errorf("unknown provider %q; valid providers: %s", value, strings.Join(ai.KnownProviders, ", "))
 	}
 	*dst = v
@@ -516,6 +462,9 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 	switch key {
 	case "ai.provider":
 		if !ai.IsKnownProvider(value) {
+			if ai.IsRemovedProvider(value) {
+				return fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", value)
+			}
 			return fmt.Errorf("unknown provider %q; valid providers: %s", value, strings.Join(ai.KnownProviders, ", "))
 		}
 		cfg.Provider = value
@@ -534,43 +483,9 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 	case "ai.generation_provider":
 		return setSlotProvider(cfg, &cfg.GenerationProvider, value)
 	case "ai.embedding_model":
-		// Clearing the route is REQUIRED, not tidiness. This raw path is
-		// still reached by `ai setup`, `ai local`, and `models wizard
-		// --set-active`, which write only the id; leaving the previous
-		// model's plane and region behind pins the NEW model to the OLD
-		// endpoint, which is the misroute this whole change removes.
-		// A cleared slot re-resolves (or refuses) on the next invoke.
 		cfg.SetEmbeddingModel(value)
-	case "ai.embedding_plane":
-		p, err := parsePlaneValue(value, "embedding")
-		if err != nil {
-			return err
-		}
-		cfg.EmbeddingPlane = p
-	case "ai.embedding_region":
-		if err := validateRegionValue(value); err != nil {
-			return err
-		}
-		cfg.EmbeddingRegion = value
 	case "ai.generation_model":
-		// Clearing the route is REQUIRED, not tidiness. This raw path is
-		// still reached by `ai setup`, `ai local`, and `models wizard
-		// --set-active`, which write only the id; leaving the previous
-		// model's plane and region behind pins the NEW model to the OLD
-		// endpoint, which is the misroute this whole change removes.
-		// A cleared slot re-resolves (or refuses) on the next invoke.
 		cfg.SetGenerationModel(value)
-	case "ai.generation_plane":
-		p, err := parsePlaneValue(value, "generation")
-		if err != nil {
-			return err
-		}
-		cfg.GenerationPlane = p
-	case "ai.generation_region":
-		if err := validateRegionValue(value); err != nil {
-			return err
-		}
-		cfg.GenerationRegion = value
 	case "ai.dimensions":
 		var d int
 		if _, err := fmt.Sscanf(value, "%d", &d); err != nil {
@@ -663,21 +578,10 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 		return setSlotProvider(cfg, &cfg.Rerank.Provider, value)
 	case "ai.rerank.model":
 		cfg.SetRerankModel(value)
-	case "ai.rerank.plane":
-		p, err := parsePlaneValue(value, "rerank")
-		if err != nil {
-			return err
-		}
-		cfg.Rerank.Plane = p
-	case "ai.rerank.region":
-		if err := validateRegionValue(value); err != nil {
-			return err
-		}
-		cfg.Rerank.Region = value
 	case "ai.rerank.candidate_docs":
 		n, err := strconv.Atoi(value)
 		if err != nil || n < 0 || n > 100 {
-			return fmt.Errorf("rerank.candidate_docs must be an integer between 0 and 100 (got %q); 0/unset resolves to the default %d, and Bedrock Rerank caps one query at 100 docs", value, ai.DefaultRerankCandidateDocs)
+			return fmt.Errorf("rerank.candidate_docs must be an integer between 0 and 100 (got %q); 0/unset resolves to the default %d", value, ai.DefaultRerankCandidateDocs)
 		}
 		cfg.Rerank.CandidateDocs = n
 	case "ai.gemini.project":
@@ -700,32 +604,6 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 			return err
 		}
 		cfg.Gemini.Disabled = b
-	case "ai.bedrock.profile":
-		cfg.Bedrock.Profile = value
-	case "ai.bedrock.region":
-		cfg.Bedrock.Region = value
-	case "ai.bedrock.disabled":
-		b, err := parseConfigBool(key, value)
-		if err != nil {
-			return err
-		}
-		cfg.Bedrock.Disabled = b
-	case "ai.openrouter.api_key_env":
-		cfg.OpenRouter.APIKeyEnv = value
-	case "ai.openrouter.disabled":
-		b, err := parseConfigBool(key, value)
-		if err != nil {
-			return err
-		}
-		cfg.OpenRouter.Disabled = b
-	case "ai.ollama.endpoint":
-		cfg.Ollama.Endpoint = value
-	case "ai.ollama.disabled":
-		b, err := parseConfigBool(key, value)
-		if err != nil {
-			return err
-		}
-		cfg.Ollama.Disabled = b
 	case "ai.llama.disabled":
 		b, err := parseConfigBool(key, value)
 		if err != nil {
@@ -747,7 +625,7 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 }
 
 // parseConfigBool centralizes the accepted spellings of a boolean config
-// value so `config set ai.bedrock.disabled true` / `1` / `yes` all work
+// value so `config set ai.gemini.disabled true` / `1` / `yes` all work
 // uniformly. GUI callers always pass literal "true"/"false" from
 // String(Bool), but terminal users reach for `yes`/`no` / `on`/`off`.
 func parseConfigBool(key, value string) (bool, error) {

@@ -116,29 +116,6 @@ func TestCredentialFix(t *testing.T) {
 	}
 }
 
-// tokenSuffix backs the masked-key display. It must reveal enough to identify a
-// key and refuse to reveal a meaningful fraction of a short one.
-func TestTokenSuffix(t *testing.T) {
-	tests := []struct {
-		token string
-		want  string
-	}{
-		{"", ""},
-		{"short", ""},
-		{"abcdefgh", ""},         // 8 chars: too short, 4 would be half
-		{"abcdefghijkl", "ijkl"}, // 12 chars: at the threshold
-		// A realistic length. Deliberately not shaped like any real vendor's key
-		// prefix: git-secrets scans committed test fixtures too, and a plausible
-		// looking fake is indistinguishable from a leak at commit time.
-		{"bearer-token-placeholder-0123456789", "6789"},
-	}
-	for _, tt := range tests {
-		if got := tokenSuffix(tt.token); got != tt.want {
-			t.Errorf("tokenSuffix(%q) = %q, want %q", tt.token, got, tt.want)
-		}
-	}
-}
-
 // firstSearchMode is what turned mcp doctor's kb_search check from a rubber
 // stamp into a real assertion, so its parsing is pinned.
 func TestFirstSearchMode(t *testing.T) {
@@ -238,39 +215,6 @@ func TestTrimDetailKeepsValidUTF8(t *testing.T) {
 	}
 	if got := trimDetail("done\n"); got != "done" {
 		t.Errorf("trailing newline not stripped: %q", got)
-	}
-}
-
-func TestBedrockKeySourceCheck(t *testing.T) {
-	// No divergence: no check at all.
-	if c := bedrockKeySourceCheck(ai.TokenDivergence{Diverges: false}); c != nil {
-		t.Fatalf("no divergence should render no check: %+v", c)
-	}
-	// Divergence without prefer: the split-brain WARNING with both suffixes
-	// and the prefer-stored fix hint.
-	warn := bedrockKeySourceCheck(ai.TokenDivergence{
-		Diverges: true, EnvSuffix: "dkE9", StoredSuffix: "RT0=",
-	})
-	if warn == nil || !warn.Warn || !warn.OK {
-		t.Fatalf("divergence should warn: %+v", warn)
-	}
-	for _, want := range []string{"dkE9", "RT0=", "overrides"} {
-		if !strings.Contains(warn.Detail, want) {
-			t.Errorf("warn detail missing %q: %s", want, warn.Detail)
-		}
-	}
-	if !strings.Contains(warn.Fix, "prefer-stored-token") {
-		t.Errorf("warn fix should name the prefer flag: %s", warn.Fix)
-	}
-	// Divergence WITH prefer: informational (no Warn), stored key leads.
-	info := bedrockKeySourceCheck(ai.TokenDivergence{
-		Diverges: true, PreferStored: true, EnvSuffix: "dkE9", StoredSuffix: "RT0=",
-	})
-	if info == nil || info.Warn || !info.OK {
-		t.Fatalf("prefer divergence should be informational: %+v", info)
-	}
-	if !strings.Contains(info.Detail, "prefer_stored_token is on") || !strings.Contains(info.Detail, "RT0=") {
-		t.Errorf("info detail wrong: %s", info.Detail)
 	}
 }
 

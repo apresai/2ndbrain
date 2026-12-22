@@ -42,7 +42,7 @@ Three intents cover almost every request. Pick the path; do not improvise a one-
 
 **1. Find / recall / "what do we know about X" → search, then fetch.**
 - Search: `kb_search` (query) or `2nb search "X" --json`.
-- Rank by `vector_score` (raw cosine), NOT `score`. `score` is RRF rank-fusion: useful for ordering, meaningless as an absolute relevance signal (a strong vector-only hit can show `score` near 0.016). Cosine bands (default `gemini-embedding-2` and `embeddinggemma-2`, threshold `0.60`): 0.75+ strong, 0.60 to 0.75 related, below the active threshold it is dropped entirely (legacy `embeddinggemma-300m` uses `0.35`, Nova-2 uses `0.25`). A result with no `vector_score` was a BM25-only match (still valid).
+- Rank by `vector_score` (raw cosine), NOT `score`. `score` is RRF rank-fusion: useful for ordering, meaningless as an absolute relevance signal (a strong vector-only hit can show `score` near 0.016). Cosine bands (default `gemini-embedding-2` and `embeddinggemma-2`, threshold `0.60`): 0.75+ strong, 0.60 to 0.75 related, below the active threshold it is dropped entirely (legacy `embeddinggemma-300m` uses `0.35`). A result with no `vector_score` was a BM25-only match (still valid).
 - Fetch the winners: `kb_read` / `2nb read <path>`. For a long document call `kb_structure` first, then `kb_read` with `chunk:"<heading>"` so you pull one section instead of the whole body.
 
 **2. Save / capture / "write up X" → search FIRST, then create.**
@@ -299,13 +299,12 @@ All commands support `--json`, `--yaml`, `--csv`, `--format` (also `tsv`/`raw`/`
 | `2nb config show` | Full config with `vault_root`, `vault_dir`, `vault_name` |
 | `2nb config get <key>` | Read one key (e.g. `ai.provider`, `ai.similarity_threshold`). `--effective` on `ai.similarity_threshold` prints the resolved value + source (chain: vault > calibration > model > default) instead of the often-zero raw value |
 | `2nb config set <key> <value>` | Write one key. Setting `ai.embedding_model` also resyncs `ai.dimensions` from the catalog; setting `ai.provider` clears per-slot overrides (`ai.embedding_provider`, `ai.generation_provider`, `ai.rerank.provider`), re-enables that provider, and warns if an active model can't be served. Set `ai.embedding_provider` / `ai.generation_provider` independently to mix providers across slots (e.g., on-device `llama-local` embeddings with cloud `gemini` generation). Search-tuning keys: `ai.similarity_threshold` (drop vector hits below this cosine), `ai.bm25_weight` / `ai.vector_weight` (bias the RRF fusion toward keyword or semantic recall; each defaults to 1.0 — raise `ai.vector_weight` to lean on the vector channel), `ai.dimensions` (Matryoshka width, validated against the model's supported set). Google Gemini keys: `ai.gemini.project <your-gcp-project-id>` (enables Vertex AI backend), `ai.gemini.location` (GCP region, default `us-central1`) |
-| `2nb config bedrock` | Show or set machine-local Bedrock region + token (`~/.config/2nb/bedrock.json`). No vault required. `--json` redacts the token |
-| `2nb config set-key <provider>` | Store a provider API key (`gemini` stores in Keychain; `bedrock` writes machine file; `openrouter` stays Keychain-only) |
+| `2nb config set-key <provider>` | Store a provider API key (`gemini` stores in Keychain) |
 | `2nb config doctor` | Diagnose AI-config problems (provider known/enabled, no orphaned model slot, `ai.dimensions` matches the model, DB embeddings match the selection, threshold resolves), each with a fix hint. A genuine config defect exits 2 (so it can gate a script); an unreachable provider is a non-failing warning, so it stays usable offline/in CI. Run it when search degrades or after editing config by hand |
 | `2nb ai status` / `ai setup` / `ai local` / `ai embed <text>` | Provider status, setup wizard (a model that passes its probe is saved to the user catalog as `user_verified`), readiness check, debug embedding |
 | `2nb eval` / `eval tune` / `eval answers` | Retrieval scorecard (Recall@10 / R@1 / MRR over a cached QA set generated from the vault; cost-gated one-time generation), a threshold/weight sweep that prints suggested `config set` commands (suggest-only, near-zero cost), and an LLM-jury answer scorecard (self-judged by default, `--judges` for a panel, cost-gated) |
 | `2nb models list` / `models test <id>` / `models verify [--yes]` / `models bench` / `models wizard [--set-active]` | Verified catalog, smoke test, batch account-access probe (records pass/fail per model with a classified code; pass `--yes` non-interactively), benchmark favorites, end-to-end discover→test→save wizard (`--set-active` also writes the chosen models into the vault config) |
-| `2nb models policy set --provider bedrock --enable-only anthropic,deepseek` / `models policy show` / `models policy clear --provider <p>` | Persistent enable-only vendor policy per provider: models from non-chosen vendors are disabled in selection dropdowns, including FUTURE discoveries (they arrive pre-disabled). Explicit per-model `models enable/disable` still wins; the active models are never policy-disabled. `--scope vault\|global` (vault overrides global), `--dry-run` previews the per-vendor effect; bare `models policy` = `show` |
+| `2nb models policy set --provider gemini --enable-only google` / `models policy show` / `models policy clear --provider <p>` | Persistent enable-only vendor policy per provider: models from non-chosen vendors are disabled in selection dropdowns, including FUTURE discoveries (they arrive pre-disabled). Explicit per-model `models enable/disable` still wins; the active models are never policy-disabled. `--scope vault\|global` (vault overrides global), `--dry-run` previews the per-vendor effect; bare `models policy` = `show` |
 | `2nb mcp status` | List live MCP servers via `.2ndbrain/mcp/<pid>.json` sidecar files (servers running *right now*) |
 | `2nb mcp configured` | Report whether the 2ndbrain MCP server is wired into the AI client config (`~/.claude.json`) for this vault. The durable "is it set up?" check: answers "will my AI tool find this vault?" even when the client is closed, unlike `mcp status`. If not configured, run `2nb mcp-setup`. |
 | `2nb mcp-server` | Start the MCP server on stdio (this is what AI clients invoke) |
@@ -418,7 +417,7 @@ Both surfaces share the same vault, schemas, and SQLite index. The differences a
 
 ## AI Providers & BYOK Architecture
 
-2ndbrain natively defaults to **Google Gemini** on Google Cloud Platform, while also supporting AWS Bedrock, OpenRouter, and Ollama (fully local).
+2ndbrain supports **Google Gemini** (`gemini`, default) and **Local Gemma** (`llama-local`, on-device bundled `llama.cpp` Metal runtime). Legacy providers (`bedrock`, `openrouter`, `ollama`) have been removed and return a migration validation error if still present in vault `config.yaml`.
 
 ### Google Gemini (Native Default)
 
@@ -476,7 +475,7 @@ For teams or developers utilizing Google Cloud Vertex AI quotas and infrastructu
   - 0.60 – 0.75 — related match
   - < 0.60 — filtered out entirely by `ai.similarity_threshold`
 
-  *(For legacy models: `embeddinggemma-300m` uses threshold `0.35`, and Nova-2 uses `0.25`: ≥ 0.6 strong, 0.35–0.6 related, 0.20–0.35 weakly related, < 0.20 filtered out).*
+  *(For legacy `embeddinggemma-300m`, the recommended threshold is `0.35`).*
 
 If legitimate matches are being cut, lower the threshold: `2nb config set ai.similarity_threshold 0.50`. If noise is slipping through, raise it. Per-query overrides: `2nb search "foo" --threshold 0.50`.
 
@@ -484,7 +483,7 @@ If legitimate matches are being cut, lower the threshold: `2nb config set ai.sim
 
 When semantic search falls back to BM25, the CLI prints a warning to stderr and the `--json` envelope includes it in `warnings[]`. Match on the stable prefix `"semantic search disabled:"` — the tail varies with provider/dim details.
 
-`2nb ai status --json` is the fastest triage. It exposes `portability_status` (e.g. `ok`, `provider_unavailable`, `dimension_break`, `model_mismatch`, `mixed`, `unindexed`), the active `similarity_threshold` with its `similarity_threshold_source`, the embedding/embeddable/embedded doc counts, and a `providers[]` array carrying per-provider `reachable` / `disabled` / `reason`. There is no separate code field. When a provider can classify its own failure (both `gemini` and `bedrock`, after a probe) `reason` ends in the machine-readable cause in parentheses, e.g. `credentials were rejected (bad_credentials)`, the same token the degradation warning below carries. Other rows carry a plain-language reason with no code (`disabled in vault config`, `no API key (set $OPENROUTER_API_KEY …)`, `not running on http://localhost:11434`), so treat the trailing code as present-if-classified, not guaranteed. Match the parenthesized value against the known codes below and ignore it otherwise. Read it before guessing why a search degraded.
+`2nb ai status --json` is the fastest triage. It exposes `portability_status` (e.g. `ok`, `provider_unavailable`, `dimension_break`, `model_mismatch`, `mixed`, `unindexed`), the active `similarity_threshold` with its `similarity_threshold_source`, the embedding/embeddable/embedded doc counts, and a `providers[]` array carrying per-provider `reachable` / `disabled` / `reason`. There is no separate code field. When a provider can classify its own failure (`gemini`, after a probe) `reason` ends in the machine-readable cause in parentheses, e.g. `credentials were rejected (bad_credentials)`, the same token the degradation warning below carries. Other rows carry a plain-language reason with no code (`disabled in vault config`, or bundled-engine status for `llama-local`), so treat the trailing code as present-if-classified, not guaranteed. Match the parenthesized value against the known codes below and ignore it otherwise. Read it before guessing why a search degraded.
 
 | Warning or state | What's wrong | Fix |
 |---|---|---|
@@ -493,7 +492,7 @@ When semantic search falls back to BM25, the CLI prints a warning to stderr and 
 | `"semantic search disabled: provider X not ready (access_denied) — falling back to keyword search"` / `PERMISSION_DENIED` | GCP project lacks Vertex AI API enablement or identity lacks IAM permission | Mode 2: Run `gcloud services enable aiplatform.googleapis.com --project=<your-gcp-project-id>` and ensure identity has `roles/aiplatform.user` on `<your-gcp-project-id>`. |
 | `"semantic search disabled: provider X not ready (throttled) — falling back to keyword search"` / `RESOURCE_EXHAUSTED` | Google Cloud or provider rate limits / quotas exhausted (HTTP 429) | Automatic exponential backoff retries transient spikes; check quotas or request an increase in Google Cloud console. |
 | `"semantic search disabled: provider X not ready (CODE) — falling back to keyword search"` | The configured provider failed its readiness probe. `CODE` is one of `timeout`, `throttled`, `provider_unreachable`, `bad_credentials`, `access_denied`, `not_found`, `invalid_request`, `unknown`; treat an unrecognized code as `unknown` rather than assuming the set is closed | Branch on the code: `timeout`/`throttled`/`provider_unreachable` usually clear on their own, `bad_credentials`/`access_denied` need `2nb ai status`, `unknown` means the probe failed unrecognizably. BM25 still works: results still return, just without vector ranking. |
-| `"semantic search disabled: provider X unavailable — falling back to keyword search"` | The same state from a provider that cannot classify its own failure (ollama, openrouter, llama-local) | Check `2nb ai status`. BM25 still works. |
+| `"semantic search disabled: provider X unavailable — falling back to keyword search"` | The same state from a provider that cannot classify its own failure (`llama-local`) | Check `2nb ai status`. BM25 still works. |
 | `"semantic search disabled: no AI provider configured"` | Nothing set up yet | `2nb ai setup` (select `gemini` for default setup) |
 | `"semantic search disabled: embedder X not registered"` | Config names a provider that isn't compiled in | `2nb config show` — check `ai.provider` |
 | `"GOOGLE_API_KEY is prohibited by project policy"` | `GOOGLE_API_KEY` environment variable is set | Unset `GOOGLE_API_KEY` (`unset GOOGLE_API_KEY`) and use `GEMINI_API_KEY` or Vertex AI ADC instead. |
@@ -540,7 +539,7 @@ Degraded state (provider swap without re-embed):
 $ 2nb search "authentication" --json
 {
   "mode": "keyword",
-  "warnings": ["semantic search disabled: vault was embedded with 1024d vectors but current provider \"openrouter\" produces 768d — run '2nb index --force-reembed' or switch provider back to the one that built this vault"],
+  "warnings": ["semantic search disabled: vault was embedded with 1024d vectors but current provider \"gemini\" produces 768d: run '2nb index --force-reembed' or switch provider back to the one that built this vault"],
   "results": [...]
 }
 ```

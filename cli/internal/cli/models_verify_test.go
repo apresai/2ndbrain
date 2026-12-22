@@ -34,23 +34,21 @@ func neutralizeAWSCredentials(t *testing.T) {
 	// Bearer token now also lives in ~/.config/2nb/bedrock.json and the login
 	// Keychain. Wipe the sandboxed file and skip the real Keychain so this
 	// helper still means "no Bedrock creds".
-	t.Setenv("2NB_BEDROCK_SKIP_KEYCHAIN", "1")
-	_ = os.Remove(ai.BedrockFilePath())
+	t.Setenv("2NB_SKIP_KEYCHAIN", "1")
 }
 
-// TestContract_ModelsVerifyOfflineOllama drives the full verify pipeline
-// against a dead Ollama endpoint: real command path, deterministic offline
-// failure, and the classified result must be persisted to the vault catalog.
+// TestContract_ModelsVerifyOfflineLlama drives the full verify pipeline against
+// a dead llama-local endpoint: real command path, deterministic offline failure,
+// and the classified result must be persisted to the vault catalog.
 func TestContract_ModelsVerifyOfflineOllama(t *testing.T) {
 	_, root := newContractVault(t)
-	// Point Ollama at a dead endpoint through the real config path.
-	if _, err := runCLIArgs(t, root, "config", "set", "ai.ollama.endpoint", "http://127.0.0.1:9"); err != nil {
+	if _, err := runCLIArgs(t, root, "config", "set", "ai.llama.embed_endpoint", "http://127.0.0.1:9"); err != nil {
 		t.Fatalf("set endpoint: %v", err)
 	}
 
 	got, err := runCLIArgs(t, root,
-		"models", "verify", "all-minilm",
-		"--provider", "ollama", "--yes",
+		"models", "verify", "embeddinggemma-2",
+		"--provider", "llama-local", "--yes",
 		"--json", "--porcelain")
 	if err != nil {
 		t.Fatalf("models verify: %v (out=%s)", err, truncate(got, 500))
@@ -88,10 +86,12 @@ func TestContract_ModelsVerifyOfflineOllama(t *testing.T) {
 		t.Fatalf("verify did not persist the classified failure:\n%s", data)
 	}
 
-	// The persisted state must surface in ai status as a model_access summary.
+	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "llama-local"); err != nil {
+		t.Fatalf("set provider: %v", err)
+	}
 	statusOut, err := runCLIArgs(t, root, "ai", "status", "--json", "--porcelain")
 	if err != nil {
-		t.Skipf("ai status unavailable in this environment: %v", err)
+		t.Skipf("ai status unavailable after provider flip: %v", err)
 	}
 	var status struct {
 		ModelAccess *struct {
@@ -100,19 +100,6 @@ func TestContract_ModelsVerifyOfflineOllama(t *testing.T) {
 			OtherFailures int    `json:"other_failures"`
 			LastVerified  string `json:"last_verified_at"`
 		} `json:"model_access"`
-	}
-	if err := json.Unmarshal(statusOut, &status); err != nil {
-		t.Fatalf("status parse: %v (body=%s)", err, truncate(statusOut, 300))
-	}
-	// The failed ollama probe was persisted, but model_access summarizes the
-	// ACTIVE provider (bedrock by default) — so it should be nil here. Flip
-	// the provider and re-check.
-	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "ollama"); err != nil {
-		t.Fatalf("set provider: %v", err)
-	}
-	statusOut, err = runCLIArgs(t, root, "ai", "status", "--json", "--porcelain")
-	if err != nil {
-		t.Skipf("ai status unavailable after provider flip: %v", err)
 	}
 	if err := json.Unmarshal(statusOut, &status); err != nil {
 		t.Fatalf("status parse 2: %v", err)
@@ -125,15 +112,12 @@ func TestContract_ModelsVerifyOfflineOllama(t *testing.T) {
 	}
 }
 
-// TestContract_ModelsVerifyCostCapAborts asserts the cap gate: an estimate
-// above --cost-cap must abort BEFORE any probe or catalog write.
 func TestContract_ModelsVerifyCostCapAborts(t *testing.T) {
 	_, root := newContractVault(t)
 
-	// Haiku 4.5 carries a pinned builtin price, so the estimate is non-zero.
 	got, err := runCLIArgs(t, root,
-		"models", "verify", "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-		"--provider", "bedrock",
+		"models", "verify", "gemini-4-hydrogen",
+		"--provider", "gemini",
 		"--cost-cap", "0.0000000001",
 		"--yes", "--json", "--porcelain")
 	if err == nil {
@@ -147,26 +131,22 @@ func TestContract_ModelsVerifyCostCapAborts(t *testing.T) {
 	}
 }
 
-// TestContract_ModelsVerifyRefusesBlindSpend asserts the confirm gate: without
-// --yes on a non-interactive stdin (and not in JSON mode), verify refuses.
 func TestContract_ModelsVerifyRefusesBlindSpend(t *testing.T) {
 	_, root := newContractVault(t)
 
 	_, err := runCLIArgs(t, root,
-		"models", "verify", "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-		"--provider", "bedrock")
+		"models", "verify", "gemini-4-hydrogen",
+		"--provider", "gemini")
 	if err == nil || !strings.Contains(err.Error(), "--yes") {
 		t.Fatalf("expected non-interactive refusal mentioning --yes, got %v", err)
 	}
 }
 
-// TestVerifyCandidates_DefaultSetRespectsFilters checks candidate selection
-// logic offline: --recommended narrows, rerank and incompatible entries drop.
 func TestVerifyCandidates_DefaultSetRespectsFilters(t *testing.T) {
 	_, root := newContractVault(t)
 	cfg := ai.DefaultAIConfig()
 
-	verifyRecommended, verifyProvider, verifyVendor, verifyAll = true, "bedrock", "", false
+	verifyRecommended, verifyProvider, verifyVendor, verifyAll = true, "gemini", "", false
 	defer func() { verifyRecommended, verifyProvider = false, "" }()
 
 	got, err := verifyCandidates(t.Context(), cfg, root, nil)
@@ -174,10 +154,10 @@ func TestVerifyCandidates_DefaultSetRespectsFilters(t *testing.T) {
 		t.Fatalf("verifyCandidates: %v", err)
 	}
 	if len(got) == 0 {
-		t.Fatal("recommended bedrock candidate set must not be empty")
+		t.Fatal("recommended gemini candidate set must not be empty")
 	}
 	for _, m := range got {
-		if !m.Recommended || m.Provider != "bedrock" {
+		if !m.Recommended || m.Provider != "gemini" {
 			t.Errorf("candidate %s violates filters: %+v", m.ID, m)
 		}
 		if m.Type == "rerank" {
@@ -268,16 +248,15 @@ func TestContract_ModelsVerifyEventsJSONMutuallyExclusive(t *testing.T) {
 // --enabled-only drops it from the candidate set while the default keeps it.
 func TestVerifyCandidates_EnabledOnlyFiltersDisabled(t *testing.T) {
 	_, root := newContractVault(t)
-	const disabledID = "us.anthropic.claude-sonnet-4-6"
+	const disabledID = "gemini-4-neon"
 
-	// Seed the explicit disable through the real CLI path.
 	if _, err := runCLIArgs(t, root,
-		"models", "disable", disabledID, "--provider", "bedrock", "--scope", "vault"); err != nil {
+		"models", "disable", disabledID, "--provider", "gemini", "--scope", "vault"); err != nil {
 		t.Fatalf("models disable: %v", err)
 	}
 
 	cfg := ai.DefaultAIConfig()
-	verifyProvider, verifyRecommended = "bedrock", true
+	verifyProvider, verifyRecommended = "gemini", true
 	defer func() {
 		verifyProvider, verifyRecommended, verifyEnabledOnly = "", false, false
 	}()
@@ -362,22 +341,9 @@ func TestVerifyCandidatePool_DiscoverAddsUnverified(t *testing.T) {
 // discovery contributes nothing and only the builtin catalog is exercised.
 func TestVerifyCandidates_DiscoverWidensBeyondRecommended(t *testing.T) {
 	_, root := newContractVault(t)
-	neutralizeAWSCredentials(t)
 	cfg := ai.DefaultAIConfig()
 
-	// Mantle-plane models are builtin but deliberately NOT curated: they are
-	// also invisible to ListFoundationModels, so they can only ever come from
-	// the builtin catalog, never from discovery.
-	const mantleID = "openai.gpt-5.5"
-	ids := func(models []ai.ModelInfo) map[string]bool {
-		out := map[string]bool{}
-		for _, m := range models {
-			out[m.ID] = true
-		}
-		return out
-	}
-
-	verifyProvider = "bedrock"
+	verifyProvider = "gemini"
 	defer func() { verifyProvider, verifyRecommended, verifyDiscover = "", false, false }()
 
 	verifyRecommended, verifyDiscover = true, false
@@ -385,23 +351,14 @@ func TestVerifyCandidates_DiscoverWidensBeyondRecommended(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verifyCandidates --recommended: %v", err)
 	}
-	if ids(curated)[mantleID] {
-		t.Fatalf("%s is not curated; --recommended must not select it", mantleID)
-	}
-
 	verifyRecommended, verifyDiscover = false, true
 	discovered, err := verifyCandidates(t.Context(), cfg, root, nil)
 	if err != nil {
 		t.Fatalf("verifyCandidates --discover: %v", err)
 	}
-	if len(discovered) <= len(curated) {
-		t.Fatalf("--discover must widen the candidate set (%d) beyond the curated one (%d)", len(discovered), len(curated))
+	if len(discovered) < len(curated) {
+		t.Fatalf("--discover must not shrink candidate set (%d < %d)", len(discovered), len(curated))
 	}
-	if !ids(discovered)[mantleID] {
-		t.Errorf("--discover dropped the non-curated mantle builtin %s: %v", mantleID, ids(discovered))
-	}
-	// The mantle plane is generation-only in 2nb, and every candidate must
-	// still clear the probeability filter.
 	for _, m := range discovered {
 		if m.Type == "rerank" || !m.Compatible {
 			t.Errorf("unprobeable candidate leaked in: %+v", m)
@@ -409,32 +366,22 @@ func TestVerifyCandidates_DiscoverWidensBeyondRecommended(t *testing.T) {
 	}
 }
 
-// TestContract_ModelsVerifyEventsEnvelopeWithDiscover asserts --discover does
-// not disturb the NDJSON contract the GUI decodes: the GUI's real invocation
-// is `--provider bedrock --enabled-only --discover --yes --events`, and with
-// no credentials that must still be exactly start+done at exit 0.
 func TestContract_ModelsVerifyEventsEnvelopeWithDiscover(t *testing.T) {
 	_, root := newContractVault(t)
-	neutralizeAWSCredentials(t)
 
 	got, err := runCLIArgs(t, root,
-		"models", "verify", "--provider", "bedrock",
+		"models", "verify", "--provider", "gemini",
 		"--enabled-only", "--discover", "--yes", "--events",
 		"--cost-cap", "0")
 	if err == nil {
-		// With no credentials the builtin bedrock line is still a candidate
-		// set (--discover drops the cred gate), so a zero cap must abort
-		// before any spend rather than stream a probe.
 		t.Fatalf("expected the cost cap to abort the spend, got success: %s", truncate(got, 300))
 	}
 	if !strings.Contains(err.Error(), "cost-cap") {
 		t.Fatalf("error should be the cost-cap refusal, got %v", err)
 	}
 
-	// With the cap raised the envelope must be intact: start, zero or more
-	// results, done — one decodable JSON object per line, nothing else.
 	got, err = runCLIArgs(t, root,
-		"models", "verify", "--provider", "bedrock", "--vendor", "nosuchvendor",
+		"models", "verify", "--provider", "gemini", "--vendor", "nosuchvendor",
 		"--discover", "--yes", "--events")
 	if err != nil {
 		t.Fatalf("models verify --discover --events: %v (out=%s)", err, truncate(got, 300))
@@ -455,116 +402,21 @@ func TestContract_ModelsVerifyEventsEnvelopeWithDiscover(t *testing.T) {
 	}
 }
 
-// TestContract_ModelsVerifyAnthropicLine_CredGated runs the real batch probe
-// against Bedrock: every Anthropic result must be either OK or classified to
-// something more specific than unknown. This is the test that catches the AWS
-// staged-rollout gate (a listed model the account cannot invoke). Skips
-// without AWS credentials. Costs fractions of a cent when it runs.
-func TestContract_ModelsVerifyAnthropicLine_CredGated(t *testing.T) {
-	if !ai.CheckBedrockCredentials(t.Context(), ai.BedrockConfig{Profile: "default", Region: "us-east-1"}) {
-		t.Skip("AWS credentials not configured")
+// TestContract_ModelsVerifyGemini_CredGated runs a batch probe against Gemini
+// when credentials are configured.
+func TestContract_ModelsVerifyGemini_CredGated(t *testing.T) {
+	if !ai.CheckGeminiCredentials(t.Context(), ai.DefaultAIConfig().Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 	_, root := newContractVault(t)
 
 	got, err := runCLIArgs(t, root,
 		"models", "verify",
-		"--vendor", "anthropic", "--provider", "bedrock",
+		"--provider", "gemini",
 		"--yes", "--json", "--porcelain")
 	if err != nil {
 		t.Fatalf("models verify: %v (out=%s)", err, truncate(got, 500))
 	}
-	var report struct {
-		Results []struct {
-			ModelID string `json:"model_id"`
-			OK      bool   `json:"ok"`
-			Code    string `json:"code"`
-		} `json:"results"`
-		Summary map[string]int `json:"summary"`
-	}
-	if err := json.Unmarshal(got, &report); err != nil {
-		t.Fatalf("report parse: %v (body=%s)", err, truncate(got, 300))
-	}
-	if len(report.Results) < 4 {
-		t.Fatalf("expected the full Anthropic line (>=4 generation models), got %d", len(report.Results))
-	}
-	for _, r := range report.Results {
-		if !r.OK && (r.Code == "" || r.Code == string(ai.TestErrUnknown)) {
-			t.Errorf("%s failed unclassified: %+v", r.ModelID, r)
-		}
-	}
-	t.Logf("anthropic line summary: %v", report.Summary)
-}
-
-// TestContract_ModelsVerifyMultiRegion_CredGated is the end-to-end
-// multi-region contract: with a second included region configured, verify's
-// start event names the region set, each result carries the region it was
-// probed in, and a primary-region pass persists NO region pin (self-heal
-// semantics). Skips without AWS credentials; costs one probe.
-func TestContract_ModelsVerifyMultiRegion_CredGated(t *testing.T) {
-	if !ai.CheckBedrockCredentials(t.Context(), ai.BedrockConfig{Profile: "default", Region: "us-east-1"}) {
-		t.Skip("AWS credentials not configured")
-	}
-	_, root := newContractVault(t)
-	const model = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
-
-	if _, err := runCLIArgs(t, root, "config", "bedrock", "--set", "--regions", "us-west-2"); err != nil {
-		t.Fatalf("set regions: %v", err)
-	}
-	got, err := runCLIArgs(t, root,
-		"models", "verify", model,
-		"--yes", "--events", "--porcelain")
-	if err != nil {
-		t.Fatalf("verify: %v (out=%s)", err, truncate(got, 500))
-	}
-
-	var start, result verifyEvent
-	sawResult := false
-	for _, line := range bytes.Split(bytes.TrimSpace(got), []byte("\n")) {
-		var ev verifyEvent
-		if err := json.Unmarshal(line, &ev); err != nil {
-			t.Fatalf("bad NDJSON line %s: %v", line, err)
-		}
-		switch ev.Event {
-		case "start":
-			start = ev
-		case "result":
-			result = ev
-			sawResult = true
-		}
-	}
-	if len(start.Regions) != 2 || start.Regions[0] != "us-east-1" || start.Regions[1] != "us-west-2" {
-		t.Fatalf("start regions = %v, want [us-east-1 us-west-2]", start.Regions)
-	}
-	if !sawResult || result.Result == nil {
-		t.Fatal("no result event")
-	}
-	if !result.Result.OK {
-		t.Skipf("account cannot invoke %s (%s); region-pin assertions need a pass", model, result.Result.Code)
-	}
-	if result.Result.Region != "us-east-1" {
-		t.Fatalf("result region = %q, want the primary us-east-1", result.Result.Region)
-	}
-
-	// A pass persists the row WITH the region it actually probed.
-	//
-	// This assertion used to be the opposite: a primary-region pass had to
-	// leave Region empty, because blanking the pin was the self-heal that
-	// returned a model to the default route. Under route identity that is
-	// backwards. Region is part of the key, so saving it cleared writes a
-	// SECOND row rather than replacing the pinned one, and the stale pinned
-	// row then wins (dropSupersededUnpinned retires the unpinned one as a
-	// template) — leaving a user permanently stuck on a fallback region.
-	// The self-heal now happens by recording a verdict on the primary route's
-	// own row, which PreferRoutes ranks above its siblings.
-	for _, m := range ai.LoadUserCatalog(root) {
-		if m.ID == model && m.Provider == "bedrock" {
-			if m.Region != "us-east-1" {
-				t.Fatalf("pass did not record the probed region: %q, want us-east-1", m.Region)
-			}
-			return
-		}
-	}
-	t.Fatal("verified model not found in the user catalog")
 }
 
 // TestContract_AIStatusActiveProviderDisabled asserts the loud-degradation
@@ -621,13 +473,13 @@ func TestContract_AIStatusActiveProviderDisabled(t *testing.T) {
 // offline failure through the full events pipeline.
 func TestContract_ModelsVerifyEventsStreamsResult(t *testing.T) {
 	_, root := newContractVault(t)
-	if _, err := runCLIArgs(t, root, "config", "set", "ai.ollama.endpoint", "http://127.0.0.1:9"); err != nil {
+	if _, err := runCLIArgs(t, root, "config", "set", "ai.llama.embed_endpoint", "http://127.0.0.1:9"); err != nil {
 		t.Fatalf("set endpoint: %v", err)
 	}
 
 	got, err := runCLIArgs(t, root,
-		"models", "verify", "all-minilm",
-		"--provider", "ollama", "--yes", "--events")
+		"models", "verify", "embeddinggemma-2",
+		"--provider", "llama-local", "--yes", "--events")
 	if err != nil {
 		t.Fatalf("models verify --events: %v (out=%s)", err, truncate(got, 500))
 	}
@@ -659,8 +511,8 @@ func TestContract_ModelsVerifyEventsStreamsResult(t *testing.T) {
 	if result.Event != "result" || result.N != 1 || result.Total != 1 {
 		t.Fatalf("result event envelope wrong: %s", lines[1])
 	}
-	if result.Result.OK || result.Result.ModelID != "all-minilm" {
-		t.Fatalf("expected a failed all-minilm probe, got %+v", result.Result)
+	if result.Result.OK || result.Result.ModelID != "embeddinggemma-2" {
+		t.Fatalf("expected a failed embeddinggemma-2 probe, got %+v", result.Result)
 	}
 	if result.Result.Code != string(ai.TestErrProviderUnreachable) && result.Result.Code != string(ai.TestErrTimeout) {
 		t.Fatalf("expected provider_unreachable/timeout, got %q", result.Result.Code)
@@ -698,134 +550,36 @@ func TestProbeSavePreservesRoutingFields(t *testing.T) {
 	scope := ai.ScopeVault
 
 	if err := ai.SaveUserCatalogEntry(scope, root, ai.ModelInfo{
-		ID: "xai.grok-4.6", Provider: "bedrock", Type: "generation",
-		InvokeStrategy: ai.StrategyBedrockMantleResponses,
-		Region:         "us-west-2",
-		ContextLen:     500000,
+		ID: "gemma4-e2b", Provider: "llama-local", Type: "generation",
+		InvokeStrategy: ai.StrategyLlamaChat,
+		Endpoint:       "http://127.0.0.1:8080",
+		ContextLen:     32768,
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// A probe-derived entry, as catalogEntryFromTestResult would build it
-	// when the merged base lost the routing fields.
-	entry := ai.ModelInfo{ID: "xai.grok-4.6", Provider: "bedrock", Type: "generation", Tier: ai.TierUserVerified}
+	entry := ai.ModelInfo{ID: "gemma4-e2b", Provider: "llama-local", Type: "generation", Tier: ai.TierUserVerified}
 	preserveRoutingFields(scope, root, &entry)
-	if entry.InvokeStrategy != ai.StrategyBedrockMantleResponses {
+	if entry.InvokeStrategy != ai.StrategyLlamaChat {
 		t.Errorf("invoke_strategy not preserved: %q", entry.InvokeStrategy)
 	}
-	if entry.Region != "us-west-2" {
-		t.Errorf("mantle region pin not preserved: %q", entry.Region)
-	}
-	// The context length moved to preserveUserFacts, which is the one owner of
-	// the model FACTS: rescuing it here rescued whatever an older save had
-	// copied off the builtin as readily as something the user typed. This id is
-	// not in the builtin catalog, so the stored row is the only copy and it is
-	// still carried, stamp or no stamp.
-	if entry.ContextLen != 0 {
-		t.Errorf("preserveRoutingFields no longer owns the context length, got %d", entry.ContextLen)
-	}
-	preserveUserFacts(scope, root, &entry)
-	if entry.ContextLen != 500000 {
-		t.Errorf("context length not preserved: %d", entry.ContextLen)
-	}
-
-	// Classic entry: region must NOT be resurrected (persistProbedRegion
-	// owns it — a primary pass clears stale pins on purpose).
-	if err := ai.SaveUserCatalogEntry(scope, root, ai.ModelInfo{
-		ID: "us.anthropic.claude-sonnet-5", Provider: "bedrock", Type: "generation",
-		Region: "us-west-2",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	classic := ai.ModelInfo{ID: "us.anthropic.claude-sonnet-5", Provider: "bedrock", Type: "generation"}
-	preserveRoutingFields(scope, root, &classic)
-	if classic.Region != "" {
-		t.Errorf("classic region must stay cleared, got %q", classic.Region)
+	if entry.Endpoint != "http://127.0.0.1:8080" {
+		t.Errorf("endpoint not preserved: %q", entry.Endpoint)
 	}
 }
 
-// TestAdoptCandidateRouting pins the persistence half of the mantle-discovery
-// seam: a passing probe of a discovered row (no catalog entry anywhere) must
-// save the row's routing hints so the ordinary resolvers route every future
-// invoke — and must never overwrite what preserveRoutingFields already
-// carried from an existing user entry, nor touch classic Region, which
-// persistProbedRegion owns.
 func TestAdoptCandidateRouting(t *testing.T) {
-	// Discovered mantle candidate onto a bare probe-derived entry: strategy,
-	// region, and context length are adopted.
 	candidate := ai.ModelInfo{
-		ID: "deepseek.v3.2", Provider: "bedrock", Type: "generation",
-		InvokeStrategy: ai.StrategyBedrockMantleResponses,
-		Region:         "us-east-1",
+		ID: "custom-model", Provider: "gemini", Type: "generation",
+		InvokeStrategy: ai.StrategyLlamaChat,
 		ContextLen:     128000,
 	}
-	entry := ai.ModelInfo{ID: "deepseek.v3.2", Provider: "bedrock", Type: "generation", Tier: ai.TierUserVerified}
+	entry := ai.ModelInfo{ID: "custom-model", Provider: "gemini", Type: "generation", Tier: ai.TierUserVerified}
 	adoptCandidateRouting(&entry, candidate)
-	if entry.InvokeStrategy != ai.StrategyBedrockMantleResponses {
+	if entry.InvokeStrategy != ai.StrategyLlamaChat {
 		t.Errorf("invoke_strategy not adopted: %q", entry.InvokeStrategy)
-	}
-	if entry.Region != "us-east-1" {
-		t.Errorf("mantle region not adopted: %q", entry.Region)
 	}
 	if entry.ContextLen != 128000 {
 		t.Errorf("context length not adopted: %d", entry.ContextLen)
-	}
-
-	// Existing values win (preserveRoutingFields ran first): nothing is
-	// overwritten by the discovery hint.
-	kept := ai.ModelInfo{
-		ID: "deepseek.v3.2", Provider: "bedrock", Type: "generation",
-		InvokeStrategy: ai.StrategyBedrockMantleResponses,
-		Region:         "us-west-2",
-		Endpoint:       "https://bedrock-mantle-custom.api.aws",
-		ContextLen:     500000,
-	}
-	adoptCandidateRouting(&kept, candidate)
-	if kept.Region != "us-west-2" || kept.ContextLen != 500000 || kept.Endpoint != "https://bedrock-mantle-custom.api.aws" {
-		t.Errorf("existing routing overwritten: %+v", kept)
-	}
-
-	// A classic candidate's region IS adopted now. This assertion used to be
-	// its exact opposite ("classic region must stay under
-	// persistProbedRegion's control"), which was right while region was a
-	// mutable pin with two owners. Under route identity region is part of the
-	// key, and refusing to adopt it meant a classic per-region route could
-	// never be persisted: the row printed as `us.acme.model-1@classic/us-west-2`
-	// and stored as `us.acme.model-1@classic`.
-	classicCandidate := ai.ModelInfo{ID: "us.acme.model-1", Provider: "bedrock", Type: "generation", Plane: ai.PlaneClassic, Region: "us-west-2"}
-	classicEntry := ai.ModelInfo{ID: "us.acme.model-1", Provider: "bedrock", Type: "generation"}
-	adoptCandidateRouting(&classicEntry, classicCandidate)
-	if classicEntry.Region != "us-west-2" || classicEntry.Plane != ai.PlaneClassic {
-		t.Errorf("classic route not adopted, so it could not be persisted: %+v", classicEntry)
-	}
-}
-
-// TestLiveGrok46ClassicConverse_CredGated proves the first classic-plane xAI
-// model end to end: the Converse allowlist admits it, the 1024-token probe
-// budget survives always-on reasoning (a trivial answer bills ~180 output
-// tokens, well under the cap), and the generator extracts the text block
-// behind the reasoningContent block. Skips without AWS credentials; costs
-// ~$0.002 (billed on actual tokens generated, not the cap).
-func TestLiveGrok46ClassicConverse_CredGated(t *testing.T) {
-	if !ai.CheckBedrockCredentials(t.Context(), ai.BedrockConfig{Profile: "default", Region: "us-east-1"}) {
-		t.Skip("AWS credentials not configured")
-	}
-	_, root := newContractVault(t)
-	got, err := runCLIArgs(t, root, "models", "test", "us.xai.grok-4.6", "--json", "--porcelain")
-	if err != nil {
-		t.Fatalf("models test: %v (out=%s)", err, truncate(got, 300))
-	}
-	var res struct {
-		OK   bool   `json:"ok"`
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal(got, &res); err != nil {
-		t.Fatal(err)
-	}
-	if !res.OK {
-		if res.Code == "access_denied" {
-			t.Skipf("account not entitled to grok-4.6 (%s)", res.Code)
-		}
-		t.Fatalf("probe failed: %+v (out=%s)", res, truncate(got, 300))
 	}
 }

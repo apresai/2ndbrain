@@ -93,21 +93,7 @@ func openBenchDB(dotDir string) (*bench.DB, error) {
 }
 
 func openVaultBenchDB(v *vault.Vault) (*bench.DB, error) {
-	db, err := openBenchDB(v.DotDir)
-	if err != nil {
-		return nil, err
-	}
-	cfg := v.Config.AI
-	if err := db.BackfillMissingRoutes(func(provider, modelID string) (string, string) {
-		tmp := cfg
-		tmp.Provider = provider
-		r := ai.ResolveMeasurementRoute(tmp, modelID, v.Root).Route
-		return string(r.Plane), r.Region
-	}); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
+	return openBenchDB(v.DotDir)
 }
 
 func benchVaultDocCount(db *sql.DB) (int, error) {
@@ -148,8 +134,6 @@ func runBench(cmd *cobra.Command, args []string) error {
 	// Determine which models to bench.
 	type target struct {
 		provider, modelID, modelType string
-		plane                        ai.Plane
-		region                       string
 	}
 	var targets []target
 
@@ -163,7 +147,7 @@ func runBench(cmd *cobra.Command, args []string) error {
 			provider = ai.InferProvider(ref.ID)
 		}
 		modelType := ai.InferModelType(ref.ID)
-		targets = append(targets, target{provider, ref.ID, modelType, ref.Plane, ref.Region})
+		targets = append(targets, target{provider, ref.ID, modelType})
 	} else {
 		favs, err := bdb.ListFavorites()
 		if err != nil {
@@ -243,11 +227,6 @@ func runBench(cmd *cobra.Command, args []string) error {
 			if r.VaultDocCount > 0 {
 				runDocCount = r.VaultDocCount
 			}
-			plane, region := string(t.plane), t.region
-			if plane == "" && region == "" {
-				route := ai.ResolveMeasurementRoute(cfg, t.modelID, v.Root).Route
-				plane, region = string(route.Plane), route.Region
-			}
 			if err := bdb.InsertRun(&bench.Run{
 				Timestamp:     ts,
 				Provider:      t.provider,
@@ -257,8 +236,6 @@ func runBench(cmd *cobra.Command, args []string) error {
 				OK:            r.OK,
 				Detail:        r.Detail,
 				VaultDocCount: runDocCount,
-				Plane:         plane,
-				Region:        region,
 			}); err != nil {
 				// A transient bench.db failure (WAL busy, disk full)
 				// shouldn't abort the run and discard subsequent
@@ -425,18 +402,8 @@ func resolveBenchSummaryScope(vaultRoot, scope string) (ai.UserCatalogScope, str
 }
 
 func saveBenchmarkSummary(cfg ai.AIConfig, scope ai.UserCatalogScope, vaultRoot, provider, modelID, modelType string, summary *ai.BenchmarkSummary) error {
-	// Record the summary against the route that was BENCHMARKED. The probe
-	// picks its endpoint with ResolveMeasurementRoute, so looking the base row
-	// up route-blind filed the number on a sibling: measured
-	// @classic/us-west-2, recorded on @classic/us-east-1. models list --sort
-	// best is bench-informed, so the wrong row then ranks.
-	route := ai.ResolveMeasurementRoute(cfg, modelID, vaultRoot).Route
-	// The base row is the RAW stored one for this route, the way calibrate
-	// --save reads its base. findModelInfoForRoute returns a row from the
-	// MERGED catalog, so every bench run copied the builtin's own facts into the
-	// user file: with --summary-scope defaulting to global, one run in one vault
-	// wrote the builtin similarity threshold into ~/.config/2nb/models.yaml and
-	// every vault on the machine then reported it as a user calibration.
+	_ = cfg
+	route := ai.RouteKey{Provider: provider, ID: modelID}
 	entry, ok := ai.UserCatalogEntry(scope, vaultRoot, route)
 	if !ok {
 		entry = ai.ModelInfo{
@@ -449,8 +416,6 @@ func saveBenchmarkSummary(cfg ai.AIConfig, scope ai.UserCatalogScope, vaultRoot,
 	entry.ID = modelID
 	entry.Provider = provider
 	entry.Type = modelType
-	entry.Plane = route.Plane
-	entry.Region = route.Region
 	entry.Benchmark = summary
 	entry.Enabled = preserveScopeEnabled(scope, vaultRoot, provider, modelID)
 	if entry.Tier == "" {
@@ -502,9 +467,6 @@ func runBenchFav(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	fmt.Printf("Added %s/%s (%s) to bench favorites\n", provider, ref.ID, modelType)
-	if ref.Plane != "" || ref.Region != "" {
-		fmt.Fprintf(cmd.ErrOrStderr(), "(favorites are the model, every route)\n")
-	}
 	return nil
 }
 

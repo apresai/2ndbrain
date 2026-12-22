@@ -9,22 +9,22 @@ import Testing
 func aiStatusDecodesRerankFields() throws {
     let json = """
     {
-      "provider":"bedrock",
-      "embedding_model":"amazon.nova-2-multimodal-embeddings-v1:0",
-      "generation_model":"us.anthropic.claude-haiku-4-5-20251001-v1:0",
-      "dimensions":1024,
+      "provider":"llama-local",
+      "embedding_model":"embeddinggemma-2",
+      "generation_model":"gemma4-e2b",
+      "dimensions":768,
       "embed_available":true,
       "gen_available":true,
       "embedding_count":10,
       "document_count":12,
       "rerank_enabled":true,
-      "rerank_model":"cohere.rerank-v3-5:0",
+      "rerank_model":"bge-reranker-v2-m3",
       "rerank_available":true
     }
     """
     let s = try JSONDecoder().decode(AIStatusInfo.self, from: Data(json.utf8))
     #expect(s.rerankEnabled == true)
-    #expect(s.rerankModel == "cohere.rerank-v3-5:0")
+    #expect(s.rerankModel == "bge-reranker-v2-m3")
     #expect(s.rerankAvailable == true)
 }
 
@@ -32,10 +32,10 @@ func aiStatusDecodesRerankFields() throws {
 func aiStatusRerankBackCompat() throws {
     let json = """
     {
-      "provider":"bedrock",
-      "embedding_model":"amazon.nova-2",
-      "generation_model":"claude-haiku",
-      "dimensions":1024,
+      "provider":"gemini",
+      "embedding_model":"gemini-embedding-2",
+      "generation_model":"gemini-4-hydrogen",
+      "dimensions":768,
       "embed_available":true,
       "gen_available":true,
       "embedding_count":0,

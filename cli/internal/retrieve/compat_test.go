@@ -179,19 +179,11 @@ func TestVectorCompat_MixedDimensions(t *testing.T) {
 	}
 }
 
-func TestVectorCompat_UnroutedCause(t *testing.T) {
+func TestVectorCompat_LookupErrorSurfaced(t *testing.T) {
 	v := testutil.NewTestVault(t)
 	seedEmbedding(t, v, "doc1", 768)
-	v.Config.AI.Provider = "bedrock"
-	cause := &ai.UnroutedSlotError{
-		Slot:  "embedding",
-		Model: "fake.dual-embed",
-		Candidates: []ai.ModelInfo{
-			{ID: "fake.dual-embed", Provider: "bedrock", Plane: ai.PlaneClassic, Region: "us-east-1"},
-			{ID: "fake.dual-embed", Provider: "bedrock", Plane: ai.PlaneClassic, Region: "us-west-2"},
-		},
-	}
-	lookupErr := fmt.Errorf("embedding provider %q not registered: %w", "bedrock", cause)
+	v.Config.AI.Provider = "gemini"
+	lookupErr := fmt.Errorf("embedding provider %q not registered: missing credentials (run 2nb config set-key gemini)", "gemini")
 	ready, msg := VectorCompat(context.Background(), v, nil, lookupErr)
 	if ready {
 		t.Fatal("expected not-ready")
@@ -199,12 +191,12 @@ func TestVectorCompat_UnroutedCause(t *testing.T) {
 	if !strings.HasPrefix(msg, degradedPrefix) {
 		t.Errorf("prefix contract broken, got: %q", msg)
 	}
-	if !strings.Contains(msg, "2nb config set") {
-		t.Errorf("wanted the pick command in the warning, got: %q", msg)
+	if !strings.Contains(msg, "missing credentials") {
+		t.Errorf("wanted the underlying cause in the warning, got: %q", msg)
 	}
-	generic := `semantic search disabled: embedder "bedrock" not registered`
+	generic := `semantic search disabled: embedder "gemini" not registered`
 	if msg == generic {
-		t.Error("generic not-registered won over the unrouted cause")
+		t.Error("generic not-registered won over the lookup error")
 	}
 }
 

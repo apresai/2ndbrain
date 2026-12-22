@@ -17,16 +17,10 @@ func findCatalogModel(models []ModelInfo, id string) (ModelInfo, bool) {
 	return ModelInfo{}, false
 }
 
-// TestWorkingSet_VerifiedTierIsNotEvidence is the whole point of the flag:
-// a builtin tier=verified entry means 2nb has a harness for the model, not
-// that this AWS account is entitled to invoke it. Only a passing probe puts
-// a model in the working set.
 func TestWorkingSet_VerifiedTierIsNotEvidence(t *testing.T) {
 	setupHome(t)
 	cfg := DefaultAIConfig()
-	// Sonnet 4.6 ships verified + recommended but is neither active nor
-	// probed on a fresh machine.
-	const unprobedID = "us.anthropic.claude-sonnet-4-6"
+	const unprobedID = "gemini-4-neon"
 
 	result, err := BuildModelList(context.Background(), MergedListOptions{Config: cfg})
 	if err != nil {
@@ -34,24 +28,21 @@ func TestWorkingSet_VerifiedTierIsNotEvidence(t *testing.T) {
 	}
 	m, ok := findCatalogModel(result.Verified, unprobedID)
 	if !ok {
-		t.Fatalf("builtin catalog no longer ships %s; pick another unprobed verified model", unprobedID)
+		t.Fatalf("builtin catalog no longer ships %s", unprobedID)
 	}
 	if m.Tier != TierVerified {
-		t.Fatalf("%s tier = %q, want verified (the premise of this test)", unprobedID, m.Tier)
+		t.Fatalf("%s tier = %q, want verified", unprobedID, m.Tier)
 	}
 	if m.Working {
-		t.Errorf("%s is verified but never probed — it must NOT be in the working set", unprobedID)
+		t.Errorf("%s is verified but never probed; it must NOT be in the working set", unprobedID)
 	}
 }
 
-// TestWorkingSet_PassingProbeAdmits checks the positive case end to end
-// through the real user-catalog path: a saved passing probe promotes the
-// model into the working set, and a saved FAILING probe does not.
 func TestWorkingSet_PassingProbeAdmits(t *testing.T) {
 	setupHome(t)
 	cfg := DefaultAIConfig()
-	const passID = "us.anthropic.claude-sonnet-4-6"
-	const failID = "us.anthropic.claude-opus-4-6"
+	const passID = "gemini-4-neon"
+	const failID = "gemini-4-carbon"
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	mustSave := func(entry ModelInfo) {
@@ -61,11 +52,11 @@ func TestWorkingSet_PassingProbeAdmits(t *testing.T) {
 		}
 	}
 	mustSave(ModelInfo{
-		ID: passID, Provider: "bedrock", Type: "generation",
+		ID: passID, Provider: "gemini", Type: "generation",
 		Tier: TierUserVerified, TestedAt: now, TestLatencyMs: 420,
 	})
 	mustSave(ModelInfo{
-		ID: failID, Provider: "bedrock", Type: "generation",
+		ID: failID, Provider: "gemini", Type: "generation",
 		Tier: TierVerified, TestedAt: now,
 		TestError: "403 access denied", TestErrorCode: string(TestErrAccessDenied),
 	})
@@ -86,13 +77,10 @@ func TestWorkingSet_PassingProbeAdmits(t *testing.T) {
 		t.Fatalf("%s missing from merged catalog", failID)
 	}
 	if fail.Working {
-		t.Errorf("%s last probe FAILED (%s) — it must not be in the working set", failID, fail.TestErrorCode)
+		t.Errorf("%s last probe FAILED (%s); it must not be in the working set", failID, fail.TestErrorCode)
 	}
 }
 
-// TestWorkingSet_ActiveModelsAlwaysIncluded pins the "picker is never empty"
-// guarantee: on a freshly bound vault nothing has been probed, yet the two
-// models the user is already running must still be selectable.
 func TestWorkingSet_ActiveModelsAlwaysIncluded(t *testing.T) {
 	setupHome(t)
 	cfg := DefaultAIConfig()
@@ -107,7 +95,7 @@ func TestWorkingSet_ActiveModelsAlwaysIncluded(t *testing.T) {
 			t.Fatalf("active model %s missing from merged catalog", id)
 		}
 		if m.TestedAt != "" {
-			t.Fatalf("active model %s is unexpectedly probed; this test needs an untested vault", id)
+			t.Fatalf("active model %s is unexpectedly probed", id)
 		}
 		if !m.Working {
 			t.Errorf("active %s model %s must be in the working set even untested", m.Type, id)
@@ -124,15 +112,12 @@ func TestWorkingSet_ActiveModelsAlwaysIncluded(t *testing.T) {
 	}
 }
 
-// TestWorkingSet_DisabledAndIncompatibleExcluded covers the two subtractive
-// rules: an explicit disable and a static incompatibility both remove a
-// model that would otherwise qualify on its passing probe.
 func TestWorkingSet_DisabledAndIncompatibleExcluded(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	cfg := DefaultAIConfig()
 	now := time.Now().UTC().Format(time.RFC3339)
 	passing := ModelInfo{
-		ID: "us.anthropic.claude-sonnet-4-6", Provider: "bedrock",
+		ID: "gemini-4-neon", Provider: "gemini",
 		Type: "generation", TestedAt: now, Compatible: true,
 	}
 
@@ -165,35 +150,30 @@ func TestWorkingSet_DisabledAndIncompatibleExcluded(t *testing.T) {
 	}
 }
 
-// TestKnownVendorSlugs_StaticVocabularyWithoutCatalogRows is the sticky-vendor
-// contract: a policy states intent about FUTURE models, so xAI and OpenAI must
-// be nameable on a provider whose catalog contributes no rows at all.
 func TestKnownVendorSlugs_StaticVocabularyWithoutCatalogRows(t *testing.T) {
-	known := KnownVendorSlugs("bedrock", nil)
-	for _, slug := range []string{"xai", "openai", "anthropic", "amazon", "deepseek"} {
-		if !known[slug] {
-			t.Errorf("bedrock known vendors missing %q with an empty catalog: %v", slug, known)
-		}
+	geminiKnown := KnownVendorSlugs("gemini", nil)
+	if !geminiKnown["google"] {
+		t.Errorf("gemini known vendors missing google: %v", geminiKnown)
 	}
-	// The static vocabulary is provider-scoped: it must not leak to others.
-	if other := KnownVendorSlugs("ollama", nil); len(other) != 0 {
-		t.Errorf("ollama known vendors should be catalog-derived only, got %v", other)
+	llamaKnown := KnownVendorSlugs("llama-local", nil)
+	if !llamaKnown["google"] || !llamaKnown["baai"] {
+		t.Errorf("llama-local known vendors missing google/baai: %v", llamaKnown)
+	}
+	if other := KnownVendorSlugs("unknown", nil); len(other) != 0 {
+		t.Errorf("unknown provider known vendors should be empty, got %v", other)
 	}
 }
 
-// TestWorkingSet_JSONIncludesFalseWorking pins the encode contract: a
-// non-working row must include `"working":false`. omitempty would drop it
-// and Swift working==nil would mean both "old CLI" and "not working".
 func TestWorkingSet_JSONIncludesFalseWorking(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
-	body, err := json.Marshal(ModelInfo{ID: "us.anthropic.claude-sonnet-5", Working: false})
+	setupHome(t)
+	body, err := json.Marshal(ModelInfo{ID: "gemini-4-neon", Working: false})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
 	if !bytes.Contains(body, []byte(`"working":false`)) {
 		t.Errorf("non-working row must emit working:false, got %s", body)
 	}
-	trueBody, err := json.Marshal(ModelInfo{ID: "haiku", Working: true})
+	trueBody, err := json.Marshal(ModelInfo{ID: "gemini-4-hydrogen", Working: true})
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
@@ -202,16 +182,12 @@ func TestWorkingSet_JSONIncludesFalseWorking(t *testing.T) {
 	}
 }
 
-// TestWorkingSet_ActiveFailedProbeIsNotWorking is the access_denied-on-active
-// case: the model stays in the full catalog (the picker can still select
-// "current") but working is false so it does not mean "this account can
-// invoke it".
 func TestWorkingSet_ActiveFailedProbeIsNotWorking(t *testing.T) {
 	setupHome(t)
 	cfg := DefaultAIConfig()
 	now := time.Now().UTC().Format(time.RFC3339)
 	if err := SaveUserCatalogEntry(ScopeGlobal, "", ModelInfo{
-		ID: cfg.GenerationModel, Provider: "bedrock", Type: "generation",
+		ID: cfg.GenerationModel, Provider: "gemini", Type: "generation",
 		TestedAt: now, TestError: "403 access denied",
 		TestErrorCode: string(TestErrAccessDenied),
 	}); err != nil {

@@ -19,7 +19,7 @@ This directory contains the design and specification files for the pivot of 2nb 
 
 Start with the practical quick start, then read the design documents in the following order:
 
-1. [getting-started.md](getting-started.md): The 10-minute setup — install the CLI, index your vault, enable AI (AWS Bedrock by default), and add the Obsidian plugin.
+1. [getting-started.md](getting-started.md): The 10-minute setup: install the CLI, index your vault, enable AI (Google Gemini by default, or Local Gemma on-device), and add the Obsidian plugin.
 2. [press-release.md](press-release.md): The product vision and AI value proposition.
 3. [prd.md](prd.md): The product requirements for the 0.5.0 milestone.
 4. [identity-model.md](identity-model.md): The architecture decision record (ADR) for path-based identity.

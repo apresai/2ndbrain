@@ -56,8 +56,8 @@ func TestResolveIdleTimeout(t *testing.T) {
 // without them, since registration calls the provider's init path).
 func TestMCPServer_InitsAIProviders(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
-		t.Skip("AWS credentials not configured for Bedrock")
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 
 	_, root := newContractVault(t)

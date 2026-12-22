@@ -13,18 +13,18 @@ import (
 	"github.com/apresai/2ndbrain/internal/testutil"
 )
 
-// TestHandleKBPolishLinks_E2E_Bedrock exercises the MCP polish path with link
+// TestHandleKBPolishLinks_E2E_Gemini exercises the MCP polish path with link
 // grounding. CreateAndIndex records titles without embeddings, so the substring
 // fallback supplies "Auth Flow" as the only candidate; every link the model adds
 // must resolve to it (StripInventedLinks guarantees no invented targets).
-func TestHandleKBPolishLinks_E2E_Bedrock(t *testing.T) {
+func TestHandleKBPolishLinks_E2E_Gemini(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
-		t.Skip("AWS credentials not configured for Bedrock")
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 	h, v := makeHandlers(t)
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, v.Config.AI.Bedrock, v.Config.AI, v.Root); err != nil {
-		t.Skipf("init bedrock: %v", err)
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, v.Config.AI.Gemini, v.Config.AI); err != nil {
+		t.Skipf("init gemini: %v", err)
 	}
 
 	testutil.CreateAndIndex(t, v, "Auth Flow", "note",

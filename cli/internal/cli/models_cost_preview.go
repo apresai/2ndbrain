@@ -36,11 +36,11 @@ func init() {
 	modelsCostPreviewCmd.Flags().StringVar(&costProbeKind, "probe", string(ai.ProbeTest),
 		"Probe scenario: test, bench_embed, bench_gen, bench_rag, retrieval")
 	modelsCostPreviewCmd.Flags().StringVar(&costProvider, "provider", "",
-		"Filter by provider: bedrock, openrouter, ollama")
+		"Filter by provider: gemini, llama-local")
 	modelsCostPreviewCmd.Flags().BoolVar(&costAll, "all", false,
 		"Estimate across every verified model (when no IDs given)")
 	modelsCostPreviewCmd.Flags().BoolVar(&costDiscover, "discover", false,
-		"Resolve IDs against vendor-discovered models too (mantle-plane discoveries have no catalog entry until verified)")
+		"Resolve IDs against vendor-discovered models too")
 	modelsCostPreviewCmd.Flags().BoolVar(&costRefresh, "refresh", false,
 		"With --discover, re-walk the vendor APIs instead of using the 24h discovery cache")
 	_ = modelsCostPreviewCmd.RegisterFlagCompletionFunc("provider", completeProviders)

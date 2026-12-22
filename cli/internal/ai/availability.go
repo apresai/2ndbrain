@@ -30,8 +30,7 @@ type availableCache struct {
 
 // availableCacheTTL is short enough to recover from transient provider
 // outages within a single MCP session, long enough to amortize the probe
-// across a burst of tool calls. 30s is a compromise informed by Bedrock's
-// typical transient-failure durations.
+// across a burst of tool calls.
 const availableCacheTTL = 30 * time.Second
 
 // transientFailureTTL is how long a TRANSIENT failure is remembered.

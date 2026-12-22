@@ -48,18 +48,18 @@ func TestGenModelSweep_Bedrock(t *testing.T) {
 	}
 	defer v.DB.Close()
 	cfg := v.Config.AI
-	if cfg.Provider != "bedrock" {
-		t.Skipf("eval needs a bedrock vault, got provider %q", cfg.Provider)
+	if cfg.Provider != "gemini" {
+		t.Skipf("eval needs a gemini vault, got provider %q", cfg.Provider)
 	}
 	ctx := context.Background()
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, cfg.Bedrock, cfg, v.Root); err != nil {
-		t.Skipf("bedrock init (creds?): %v", err)
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, cfg.Gemini, cfg); err != nil {
+		t.Skipf("gemini init (creds?): %v", err)
 	}
-	emb, err := ai.DefaultRegistry.Embedder("bedrock")
+	emb, err := ai.DefaultRegistry.Embedder("gemini")
 	if err != nil || !emb.Available(ctx) {
-		t.Skip("bedrock embedder not available")
+		t.Skip("gemini embedder not available")
 	}
-	gen0, err := ai.DefaultRegistry.Generator("bedrock")
+	gen0, err := ai.DefaultRegistry.Generator("gemini")
 	if err != nil {
 		t.Skipf("no generator for QA gen: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestGenModelSweep_Bedrock(t *testing.T) {
 	}
 	var rows []row
 	for _, cg := range candidateGenerators {
-		g, err := ai.NewBedrockGenerator(ctx, cfg.Bedrock, cg.id)
+		g, err := ai.NewGeminiGenerator(ctx, cfg.Gemini, cg.id)
 		if err != nil {
 			t.Logf("generator %s unavailable: %v", cg.name, err)
 			continue
@@ -127,7 +127,7 @@ func TestGenModelSweep_Bedrock(t *testing.T) {
 func buildNamedJudges(ctx context.Context, t *testing.T, cfg ai.AIConfig, models []struct{ name, id string }) []Judge {
 	var judges []Judge
 	for _, jm := range models {
-		g, err := ai.NewBedrockGenerator(ctx, cfg.Bedrock, jm.id)
+		g, err := ai.NewGeminiGenerator(ctx, cfg.Gemini, jm.id)
 		if err != nil {
 			t.Logf("judge %s unavailable: %v", jm.name, err)
 			continue

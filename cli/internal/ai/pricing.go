@@ -67,7 +67,7 @@ func IsCloudProvider(provider string, local bool) bool {
 		return false
 	}
 	switch strings.ToLower(strings.TrimSpace(provider)) {
-	case "llama-local", "ollama":
+	case "llama-local":
 		return false
 	default:
 		return true

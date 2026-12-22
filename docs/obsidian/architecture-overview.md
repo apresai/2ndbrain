@@ -60,7 +60,7 @@ Legacy versions required injecting unique UUID fields into the YAML frontmatter 
 ### Go CLI (2nb) and MCP Server
 * Framework: Built with Cobra for CLI command definitions and mark3labs/mcp-go for Model Context Protocol integration.
 * Storage: SQLite database using fts5 extensions for hybrid keyword ranking.
-* AI Providers: Defaults to AWS Bedrock — Claude Haiku 4.5 for generation and Amazon Nova-2 for 1024-dimension embeddings. Ollama (local) and OpenRouter are opt-in, disabled by default and enabled via `2nb ai setup` or the macOS AI Hub.
+* AI Providers: Defaults to Google Gemini (`gemini-4-hydrogen` for generation and `gemini-embedding-2` for 768-dimension embeddings). Local Gemma (`llama-local`, on-device bundled `llama.cpp` Metal engine) is opt-in, disabled by default and enabled via `2nb ai setup` or Settings > AI & Models.
 
 ### macOS App (SecondBrain)
 * Architecture: Written in SwiftUI using Swift 6.0 concurrency. It uses GRDB to read the shared SQLite index.
@@ -70,27 +70,11 @@ Legacy versions required injecting unique UUID fields into the YAML frontmatter 
 
 ## 3a. Machine-local AI credentials
 
-Bedrock authentication is machine-local. The token must never enter `<vault>/.2ndbrain/config.yaml` (that file can ride along when a vault is file-synced).
+Google Gemini credentials are machine-local and never enter `<vault>/.2ndbrain/config.yaml` (that file can ride along when a vault is file-synced).
 
-```
-process env AWS_BEARER_TOKEN_BEDROCK
-        |
-        v (if unset)
-~/.config/2nb/bedrock.json     { "region", "token" }   0600
-        |                       same directory as models.yaml
-        v (if no token)
-macOS Keychain  dev.apresai.2ndbrain / bedrock
-        |
-        v (if no token)
-AWS SDK SigV4   ~/.aws, AWS_PROFILE, access keys
-```
-
-- **Token precedence:** env, then the file, then Keychain, then SigV4. A bearer token wins over SigV4 because the AWS SDK prefers it.
-- **Region precedence:** file `region` (if non-empty), then vault `ai.bedrock.region`, then `us-east-1`.
-- **Writers:** dashboard Settings, `2nb config bedrock --set`, and `2nb config set-key bedrock` (file plus Keychain).
-- **Clear:** Settings Clear / `2nb config bedrock --clear-token` blanks the file token and deletes the Keychain item, so a leftover key cannot keep authenticating.
-- **Readers:** every Bedrock embed/generate/rerank/mantle call via `ensureBedrockBearerToken` / `ResolveBedrockConfig`. The dashboard and a terminal `2nb` share the file because the path is XDG/HOME-relative, not binary-relative.
-- The file is refused if it is group- or world-readable.
+- **Mode 1 (BYOK, Gemini Developer API):** `GEMINI_API_KEY` env var or macOS Keychain (`2nb config set-key gemini`). `GOOGLE_API_KEY` is strictly ignored and rejected.
+- **Mode 2 (BYOP, Vertex AI):** `ai.gemini.project` (or `GOOGLE_CLOUD_PROJECT`) plus Google Application Default Credentials (`gcloud auth application-default login` or `GOOGLE_APPLICATION_CREDENTIALS`).
+- **Offline (`llama-local`):** no credentials required; uses the bundled `llama.cpp` Metal engine and sha256-verified GGUF weights under `~/Library/Caches/2nb/models/`.
 
 ---
 
@@ -98,5 +82,5 @@ AWS SDK SigV4   ~/.aws, AWS_PROFILE, access keys
 * Integration: A thin TypeScript package built with esbuild.
 * Process Execution: Uses node child_process to invoke the local `2nb` binary safely, parsing JSON stdout streams.
 * CLI management: On macOS the plugin can download and manage the `2nb` binary itself — it resolves the latest GitHub release tag at runtime, extracts the binary into its own `bin/` folder, ad-hoc signs it, and strips the quarantine xattr (the CLI release is not notarized).
-* First-run wizard: A setup wizard (also on the "2ndbrain AI: Setup wizard" command) walks new users through Download CLI → Connect AI (AWS Bedrock by default) → Index.
+* First-run wizard: A setup wizard (also on the "2ndbrain AI: Setup wizard" command) walks new users through Download CLI -> Connect AI (Google Gemini by default, or Local Gemma on-device) -> Index.
 * UI Rendering: Plugs into the native Obsidian SuggestModal and MarkdownRenderer to present matching results.

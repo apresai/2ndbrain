@@ -27,37 +27,3 @@ func TestResolveEmbedOptions(t *testing.T) {
 		})
 	}
 }
-
-func TestNovaEmbeddingPurpose(t *testing.T) {
-	if got := novaEmbeddingPurpose(PurposeQuery); got != "GENERIC_RETRIEVAL" {
-		t.Errorf("query purpose = %q, want GENERIC_RETRIEVAL", got)
-	}
-	if got := novaEmbeddingPurpose(PurposeIndex); got != "GENERIC_INDEX" {
-		t.Errorf("index purpose = %q, want GENERIC_INDEX", got)
-	}
-	// Unknown/empty purpose defaults to index (the safe, stored-document side).
-	if got := novaEmbeddingPurpose(""); got != "GENERIC_INDEX" {
-		t.Errorf("empty purpose = %q, want GENERIC_INDEX", got)
-	}
-}
-
-func TestIsAsymmetricEmbeddingModel(t *testing.T) {
-	// This gate guards both migration-safety warnings (ai status > 0.45 and the
-	// calibrate refuse-save), so a regression in the match silently disables them.
-	cases := []struct {
-		model string
-		want  bool
-	}{
-		{"amazon.nova-2-multimodal-embeddings-v1:0", true},
-		{"us.amazon.nova-2-multimodal-embeddings-v1:0", true}, // inference-profile prefix
-		{"amazon.titan-embed-text-v2:0", false},
-		{"cohere.embed-english-v3", false},
-		{"nomic-embed-text", false},
-		{"", false},
-	}
-	for _, tc := range cases {
-		if got := IsAsymmetricEmbeddingModel(tc.model); got != tc.want {
-			t.Errorf("IsAsymmetricEmbeddingModel(%q) = %v, want %v", tc.model, got, tc.want)
-		}
-	}
-}

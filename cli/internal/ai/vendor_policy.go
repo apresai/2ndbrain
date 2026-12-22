@@ -49,7 +49,7 @@ type VendorPolicyFile struct {
 }
 
 // ScopedVendorPolicy is a policy plus the scope it was loaded from, so
-// callers can report provenance ("vault overrides global for bedrock").
+// callers can report provenance ("vault overrides global for gemini").
 type ScopedVendorPolicy struct {
 	VendorPolicy
 	Scope UserCatalogScope
@@ -244,10 +244,8 @@ func NormalizeVendorSlugs(vendors []string) []string {
 
 // KnownVendorSlugs returns the vendor slugs a policy may name for provider:
 // every slug derivable via VendorOf from the given catalog entries on that
-// provider, plus (for bedrock) the static recognized-vendor vocabulary. The
-// static union matters because a policy states intent about FUTURE models: a
-// user can enable-only anthropic+deepseek before any deepseek model is in the
-// merged catalog, and discovered deepseek models then arrive enabled.
+// provider, plus the static recognized-vendor vocabulary for gemini and
+// llama-local.
 func KnownVendorSlugs(provider string, models []ModelInfo) map[string]bool {
 	known := map[string]bool{}
 	for _, m := range models {
@@ -258,13 +256,12 @@ func KnownVendorSlugs(provider string, models []ModelInfo) map[string]bool {
 			known[v] = true
 		}
 	}
-	if provider == "bedrock" {
-		for slug := range bedrockVendorDisplay {
-			known[slug] = true
-		}
-	}
-	if provider == "gemini" {
+	switch provider {
+	case "gemini":
 		known["google"] = true
+	case "llama-local":
+		known["google"] = true
+		known["baai"] = true
 	}
 	return known
 }

@@ -137,16 +137,8 @@ func TestLookupLocalModelPricingAndEstimateUsageCost(t *testing.T) {
 		}
 	})
 
-	t.Run("explicit free cloud openrouter model", func(t *testing.T) {
-		m := LookupLocalModelPricing("", "openrouter", "google/gemma-4-31b-it:free")
-		usd, isCloud, known := EstimateUsageCost(m, 100_000, 5_000, 1)
-		if usd != 0 || !isCloud || !known {
-			t.Fatalf("explicit free cloud: got (%v, isCloud=%v, known=%v), want (0, true, true)", usd, isCloud, known)
-		}
-	})
-
 	t.Run("unpriced custom cloud model reports unknown", func(t *testing.T) {
-		m := LookupLocalModelPricing("", "openrouter", "vendor/custom-unpriced")
+		m := LookupLocalModelPricing("", "gemini", "gemini-custom-unpriced")
 		usd, isCloud, known := EstimateUsageCost(m, 50_000, 1_000, 1)
 		if usd != 0 || !isCloud || known {
 			t.Fatalf("unpriced custom cloud: got (%v, isCloud=%v, known=%v), want (0, true, false)", usd, isCloud, known)

@@ -57,20 +57,19 @@ func mergedRows(t *testing.T, vaultRoot, provider, modelID string) []ai.ModelInf
 // commands, one model, two answers.
 func TestPinnedRouteRowShowsTheBuiltinFactsNotItsOwnUnauthoredCopies(t *testing.T) {
 	_, root := newContractVault(t)
-	builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+	builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 	if builtin == nil || builtin.ContextLen == 0 || builtin.RecommendedSimilarityThreshold == 0 {
-		t.Fatalf("the builtin %s row no longer carries the facts this test watches: %+v", novaEmbeddingID, builtin)
+		t.Fatalf("the builtin gemini-embedding-2 row no longer carries the facts this test watches: %+v", builtin)
 	}
 
 	writeVaultCatalog(t, root, "version: 1\nmodels:\n"+
-		"  - id: "+novaEmbeddingID+"\n    provider: bedrock\n    type: embedding\n"+
-		"    plane: classic\n    region: us-east-1\n"+
+		"  - id: gemini-embedding-2\n    provider: gemini\n    type: embedding\n"+
 		"    context_length: 2048\n"+
-		"    recommended_similarity_threshold: 0.65\n")
+		"    recommended_similarity_threshold: 0.91\n")
 
-	rows := mergedRows(t, root, "bedrock", novaEmbeddingID)
+	rows := mergedRows(t, root, "gemini", "gemini-embedding-2")
 	if len(rows) != 1 {
-		t.Fatalf("models list shows %d rows for %s, want 1", len(rows), novaEmbeddingID)
+		t.Fatalf("models list shows %d rows for gemini-embedding-2, want 1", len(rows))
 	}
 	m := rows[0]
 	if m.ContextLen != builtin.ContextLen {
@@ -99,20 +98,19 @@ func TestPinnedRouteRowShowsTheBuiltinFactsNotItsOwnUnauthoredCopies(t *testing.
 // pinned row exactly as it does on a route-less one.
 func TestPinnedRouteRowKeepsAnAuthoredContextLength(t *testing.T) {
 	_, root := newContractVault(t)
-	builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+	builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 	if builtin == nil || builtin.ContextLen == 4096 {
-		t.Fatalf("the builtin %s context length collides with this test's value: %+v", novaEmbeddingID, builtin)
+		t.Fatalf("the builtin gemini-embedding-2 context length collides with this test's value: %+v", builtin)
 	}
 
 	writeVaultCatalog(t, root, "version: 1\nmodels:\n"+
-		"  - id: "+novaEmbeddingID+"\n    provider: bedrock\n    type: embedding\n"+
-		"    plane: classic\n    region: us-east-1\n"+
+		"  - id: gemini-embedding-2\n    provider: gemini\n    type: embedding\n"+
 		"    context_length: 4096\n"+
 		"    authored_facts:\n      - context_length\n"+
 		"    recommended_similarity_threshold: 0.42\n"+
 		"    threshold_source: user\n")
 
-	rows := mergedRows(t, root, "bedrock", novaEmbeddingID)
+	rows := mergedRows(t, root, "gemini", "gemini-embedding-2")
 	m := rows[0]
 	if m.ContextLen != 4096 {
 		t.Errorf("context_length = %d, want the authored 4096", m.ContextLen)

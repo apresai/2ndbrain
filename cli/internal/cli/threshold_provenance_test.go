@@ -44,16 +44,14 @@ func resetModelsAddFlags(t *testing.T) {
 // resolver would discard it.
 func TestSaveCalibrationStampsProvenance(t *testing.T) {
 	_, root := newContractVault(t)
-	cfg := ai.AIConfig{Provider: "bedrock", EmbeddingModel: novaEmbeddingID}
+	cfg := ai.AIConfig{Provider: "gemini", EmbeddingModel: "gemini-embedding-2"}
 
-	// 0.25 is exactly the builtin recommendation: the case only the stamp can
-	// distinguish.
-	if err := saveCalibration(ai.ScopeVault, root, "bedrock", novaEmbeddingID, 0.25, cfg); err != nil {
+	if err := saveCalibration(ai.ScopeVault, root, "gemini", "gemini-embedding-2", 0.60, cfg); err != nil {
 		t.Fatalf("saveCalibration: %v", err)
 	}
 
 	got, ok := ai.UserCatalogEntry(ai.ScopeVault, root, ai.RouteKey{
-		Provider: "bedrock", ID: novaEmbeddingID, Plane: ai.PlaneClassic,
+		Provider: "gemini", ID: "gemini-embedding-2",
 	})
 	if !ok {
 		t.Fatal("calibrate --save wrote no row")
@@ -132,9 +130,9 @@ func TestSaveBenchmarkSummaryDoesNotMirrorTheBuiltinThreshold(t *testing.T) {
 	}
 
 	got, source := cfg.ResolveSimilarityThresholdFull(t.TempDir())
-	if got != 0.25 || source != ai.ThresholdSourceModel {
-		t.Errorf("after a bench run the threshold resolved as (%v, %q), want (0.25, %q)",
-			got, source, ai.ThresholdSourceModel)
+	if got != 0.2 || source != ai.ThresholdSourceDefault {
+		t.Errorf("after a bench run for an unknown model the threshold resolved as (%v, %q), want (0.2, %q)",
+			got, source, ai.ThresholdSourceDefault)
 	}
 }
 
@@ -168,27 +166,25 @@ func TestSaveBenchmarkSummaryKeepsAStampedCalibration(t *testing.T) {
 // discover --validate` save.
 func TestPromotionPathsNeverCarryTheBuiltinThreshold(t *testing.T) {
 	setupModelsAddHome(t)
-	base := findBuiltinModel("bedrock", novaEmbeddingID)
+	base := findBuiltinModel("gemini", "gemini-embedding-2")
 	if base == nil {
-		t.Fatalf("%s is not in the builtin catalog; this test cannot detect mirroring without it", novaEmbeddingID)
+		t.Fatal("gemini-embedding-2 is not in the builtin catalog; this test cannot detect mirroring without it")
 	}
 	if base.RecommendedSimilarityThreshold == 0 {
-		t.Fatalf("%s has no builtin recommendation; this test cannot detect mirroring without one", novaEmbeddingID)
+		t.Fatal("gemini-embedding-2 has no builtin recommendation; this test cannot detect mirroring without one")
 	}
 
 	result := &ai.TestProbeResult{
-		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		OK: true, Detail: "dims=1024",
+		ModelID: "gemini-embedding-2", Provider: "gemini", Type: "embedding",
+		OK: true, Detail: "dims=768",
 	}
 	if got := promotedEntry(base, result); got.RecommendedSimilarityThreshold != 0 || got.ThresholdSource != "" {
 		t.Errorf("promotedEntry carried the builtin threshold: %v (source %q)",
 			got.RecommendedSimilarityThreshold, got.ThresholdSource)
 	}
 
-	// The failing-probe branch copies the base row wholesale, which is the
-	// other way the builtin value reached the user file.
 	fail := &ai.TestProbeResult{
-		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
+		ModelID: "gemini-embedding-2", Provider: "gemini", Type: "embedding",
 		OK: false, Detail: "denied", Code: ai.TestErrAccessDenied,
 	}
 	got := catalogEntryFromTestResult(context.Background(), ai.AIConfig{Provider: "bedrock"}, "", fail)
@@ -327,59 +323,4 @@ func TestThresholdCalibrationOriginAgreesWithTheResolver(t *testing.T) {
 }
 
 // The ambiguous case must not be "fixed" by making the carry-forward
-// route-blind: that would copy one endpoint's calibration onto its siblings.
-// UserCatalogRouteToPreserve returns nothing for 2+ matching rows and
-// SaveUserCatalogEntry replaces only on an exact route match, so an ambiguous
-// save appends a row with no threshold and leaves the calibrated rows intact.
-func TestPreserveUserThresholdNeverErasesASiblingRoutesCalibration(t *testing.T) {
-	setupModelsAddHome(t)
-	cfg := ai.AIConfig{Provider: "bedrock", EmbeddingModel: novaEmbeddingID}
 
-	stamped := ai.ModelInfo{
-		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-west-2",
-		RecommendedSimilarityThreshold: 0.31, ThresholdSource: ai.ThresholdSourceUser,
-	}
-	plain := ai.ModelInfo{
-		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
-	}
-	for _, e := range []ai.ModelInfo{stamped, plain} {
-		if err := ai.SaveUserCatalogEntry(ai.ScopeGlobal, "", e); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
-	}
-
-	// A bench save for a THIRD route, which the ambiguity guard cannot resolve.
-	summary := &ai.BenchmarkSummary{RanAt: "2026-09-03T00:00:00Z", AvgLatencyMs: 120}
-	third := ai.ModelInfo{
-		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-2",
-		RecommendedSimilarityThreshold: 0.25, // as copied off a merged row
-	}
-	preserveUserThreshold(ai.ScopeGlobal, "", &third)
-	third.Benchmark = summary
-	if err := ai.SaveUserCatalogEntry(ai.ScopeGlobal, "", third); err != nil {
-		t.Fatalf("save third route: %v", err)
-	}
-
-	got, ok := ai.UserCatalogEntry(ai.ScopeGlobal, "", stamped.Route())
-	if !ok {
-		t.Fatal("the calibrated row is gone")
-	}
-	if got.RecommendedSimilarityThreshold != 0.31 || got.ThresholdSource != ai.ThresholdSourceUser {
-		t.Errorf("calibrated sibling changed: %v (source %q), want 0.31 (%q)",
-			got.RecommendedSimilarityThreshold, got.ThresholdSource, ai.ThresholdSourceUser)
-	}
-	newRow, ok := ai.UserCatalogEntry(ai.ScopeGlobal, "", third.Route())
-	if !ok {
-		t.Fatal("the bench row was not written")
-	}
-	if newRow.RecommendedSimilarityThreshold != 0 || newRow.ThresholdSource != "" {
-		t.Errorf("the ambiguous save invented a threshold: %v (source %q)",
-			newRow.RecommendedSimilarityThreshold, newRow.ThresholdSource)
-	}
-	if v, source := cfg.ResolveSimilarityThresholdFull(t.TempDir()); v != 0.31 || source != ai.ThresholdSourceUserCalibration {
-		t.Errorf("resolver = (%v, %q), want (0.31, %q)", v, source, ai.ThresholdSourceUserCalibration)
-	}
-}

@@ -40,7 +40,7 @@ func init() {
 	modelsWizardCmd.Flags().StringVar(&wizardScope, "scope", "vault",
 		"Catalog scope to save verified models to: global or vault")
 	modelsWizardCmd.Flags().StringVar(&wizardProvider, "provider", "",
-		"Limit to a single provider: gemini, bedrock, openrouter, ollama")
+		"Limit to a single provider: gemini, llama-local")
 	modelsWizardCmd.Flags().BoolVar(&wizardSkipDiscover, "skip-discover", false,
 		"Use only the builtin catalog; don't query vendor APIs")
 	modelsWizardCmd.Flags().Float64Var(&wizardCostCap, "cost-cap", 0.50,
@@ -225,10 +225,6 @@ func runModelsWizard(cmd *cobra.Command, args []string) error {
 		entry.InvokeStrategy = r.Strategy
 		entry.TestLatencyMs = latencyMs(r.Latency)
 		preserveRoutingFields(scope, v.Root, &entry)
-		// Stamp the probed route last, for the same reason --promote does:
-		// promotedEntry carries none, and preserveRoutingFields' unique-row
-		// fallback would otherwise supply a SIBLING route's.
-		persistProbedRegion(&entry, r, ai.ResolveBedrockConfig(v.Config.AI.Bedrock).Region)
 		preserveUserFacts(scope, v.Root, &entry)
 		preserveUserThreshold(scope, v.Root, &entry)
 		// Wholesale: a passing probe records a complete fresh verdict.
@@ -367,11 +363,6 @@ func probeProviderStatus(ctx context.Context, cfg ai.AIConfig) []providerStatus 
 	out := []providerStatus{
 		{Name: "gemini", Available: ai.CheckGeminiCredentials(ctx, cfg.Gemini)},
 		{Name: "llama-local", Available: llama.LocateEngine(cfg.Llama.EnginePath) != ""},
-		// Bedrock has no API key: readiness is whether AWS credentials actually
-		// resolve, not HasAPIKey("bedrock") (which always returns true).
-		{Name: "bedrock", Available: ai.CheckBedrockCredentials(ctx, cfg.Bedrock)},
-		{Name: "openrouter", Available: ai.HasAPIKey("openrouter")},
-		{Name: "ollama", Available: true}, // local; reachability deferred to test
 	}
 	for i := range out {
 		if !out[i].Available {

@@ -32,19 +32,19 @@ func TestAsymmetricPurpose_Bedrock(t *testing.T) {
 	defer v.DB.Close()
 
 	cfg := v.Config.AI
-	if cfg.Provider != "bedrock" {
-		t.Skipf("eval needs a bedrock vault, got provider %q", cfg.Provider)
+	if cfg.Provider != "gemini" {
+		t.Skipf("eval needs a gemini vault, got provider %q", cfg.Provider)
 	}
 	ctx := context.Background()
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, cfg.Bedrock, cfg, v.Root); err != nil {
-		t.Skipf("bedrock init (creds?): %v", err)
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, cfg.Gemini, cfg); err != nil {
+		t.Skipf("gemini init (creds?): %v", err)
 	}
-	emb, err := ai.DefaultRegistry.Embedder("bedrock")
+	emb, err := ai.DefaultRegistry.Embedder("gemini")
 	if err != nil {
-		t.Skipf("no bedrock embedder: %v", err)
+		t.Skipf("no gemini embedder: %v", err)
 	}
 	if !emb.Available(ctx) {
-		t.Skip("bedrock embedder not available (no creds / no Nova access)")
+		t.Skip("gemini embedder not available (no creds)")
 	}
 
 	reports, err := AsymmetricPurpose(ctx, v.DB, emb, 10)

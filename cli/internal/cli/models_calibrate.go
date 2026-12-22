@@ -138,22 +138,17 @@ func runModelsCalibrate(cmd *cobra.Command, args []string) error {
 		ActiveSource:    source,
 	}
 
-	// Asymmetric models (Nova embeds queries GENERIC_RETRIEVAL but documents
-	// GENERIC_INDEX) break this command's premise: it samples document<->document
-	// cosines, which the query-side purpose flip leaves unchanged, so the
-	// recommendation reads far too high (the document noise floor, not the
-	// query->document one). Persisting that via --save would override the correct
-	// builtin and silently degrade semantic search to BM25-only — so we warn AND
-	// refuse to save (including under --porcelain), rather than warning while
-	// saving anyway. Phase 1b will measure the query side so --save becomes
-	// correct for these models.
-	asymmetric := ai.IsAsymmetricEmbeddingModel(cfg.EmbeddingModel)
+	// Asymmetric models (Gemini and EmbeddingGemma embed queries and documents
+	// with different task types/prefixes) break this command's premise: it
+	// samples document-to-document cosines, so the recommendation overstates the
+	// search-time threshold and would reject real matches. Warn and refuse --save.
+	asymmetric := isAsymmetricEmbeddingModel(cfg.EmbeddingModel)
 	if asymmetric {
 		if !flagPorcelain {
 			fmt.Fprintf(os.Stderr,
-				"warning: %s embeds queries (GENERIC_RETRIEVAL) and documents (GENERIC_INDEX)\n"+
-					"  asymmetrically, so this document-to-document calibration OVERSTATES the search-time\n"+
-					"  threshold and would reject real matches. The model's built-in recommendation\n"+
+				"warning: %s embeds queries and documents asymmetrically, so this\n"+
+					"  document-to-document calibration OVERSTATES the search-time threshold\n"+
+					"  and would reject real matches. The model's built-in recommendation\n"+
 					"  (see `2nb ai status` / `2nb models list`) is the safe pick.\n",
 				cfg.EmbeddingModel)
 		}
@@ -253,22 +248,8 @@ func percentile(sorted []float64, q float64) float64 {
 // longer holds. A new row (the model has never been saved) gets identity
 // fields plus the threshold, nothing else.
 func saveCalibration(scope ai.UserCatalogScope, vaultRoot, provider, modelID string, threshold float64, cfg ai.AIConfig) error {
-	// Carry the embedding slot's ROUTE, or the save appends a second,
-	// route-less row instead of updating the real one: SaveUserCatalogEntry is
-	// route-keyed, and dropSupersededUnpinned then hides the duplicate from
-	// `models list` while it still breaks preserveRoutingFields' unique-row
-	// fallback for every later save of that model.
-	// Resolve unconditionally. Guarding on `route.ID != modelID` never fired,
-	// because the only call site passes cfg.EmbeddingModel: a config with no
-	// plane therefore produced an EMPTY route and the route-keyed save appended
-	// a second, route-less row instead of updating the real one.
-	route := ai.ResolveMeasurementRoute(cfg, modelID, vaultRoot).Route
-	if route.Provider == "" {
-		route.Provider = provider
-	}
-	if route.ID == "" {
-		route.ID = modelID
-	}
+	_ = cfg
+	route := ai.RouteKey{Provider: provider, ID: modelID}
 	entry, ok := ai.UserCatalogEntry(scope, vaultRoot, route)
 	if !ok {
 		entry = ai.ModelInfo{
@@ -276,8 +257,6 @@ func saveCalibration(scope ai.UserCatalogScope, vaultRoot, provider, modelID str
 			Provider: provider,
 			Type:     "embedding",
 			Tier:     ai.TierUserVerified,
-			Plane:    route.Plane,
-			Region:   route.Region,
 		}
 	}
 	entry.RecommendedSimilarityThreshold = threshold

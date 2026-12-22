@@ -27,23 +27,22 @@ func TestPersistProbe_NoOpOnNilOrFailure(t *testing.T) {
 	}
 }
 
-// TestAISetupPersistsPassingProbe runs a REAL Bedrock embedding probe (no
-// mocks) and asserts persistProbe (the step `ai setup` now performs after a
-// successful probe) writes the model to the per-vault user catalog as
-// user_verified, so it shows up in `2nb models list`. Skips when Bedrock is
+// TestAISetupPersistsPassingProbe runs a real Gemini embedding probe and
+// asserts persistProbe writes the model to the per-vault user catalog as
+// user_verified, so it shows up in `2nb models list`. Skips when Gemini is
 // not reachable, per the no-mock policy.
 func TestAISetupPersistsPassingProbe(t *testing.T) {
 	ctx := context.Background()
 	cfg := ai.DefaultAIConfig()
-	if !ai.CheckBedrockCredentials(ctx, cfg.Bedrock) {
-		t.Skip("no Bedrock credentials configured; skipping live ai-setup persistence test")
+	if !ai.CheckGeminiCredentials(ctx, cfg.Gemini) {
+		t.Skip("no Gemini credentials configured; skipping live ai-setup persistence test")
 	}
 
 	_, root := newContractVault(t)
 
-	result, err := ai.TestProbeModel(ctx, cfg, cfg.EmbeddingModel, "bedrock", "embedding", root)
+	result, err := ai.TestProbeModel(ctx, cfg, cfg.EmbeddingModel, "gemini", "embedding", root)
 	if err != nil || result == nil || !result.OK {
-		t.Skipf("Bedrock embedding probe did not pass (model access?): err=%v result=%+v", err, result)
+		t.Skipf("Gemini embedding probe did not pass: err=%v result=%+v", err, result)
 	}
 
 	persistProbe(root, result)
@@ -51,7 +50,7 @@ func TestAISetupPersistsPassingProbe(t *testing.T) {
 	entries := userCatalogEntries(root)
 	var found *ai.ModelInfo
 	for i := range entries {
-		if entries[i].Provider == "bedrock" && entries[i].ID == cfg.EmbeddingModel {
+		if entries[i].Provider == "gemini" && entries[i].ID == cfg.EmbeddingModel {
 			found = &entries[i]
 			break
 		}

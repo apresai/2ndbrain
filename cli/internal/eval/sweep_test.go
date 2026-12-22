@@ -40,18 +40,18 @@ func TestConfigSweep_Bedrock(t *testing.T) {
 	}
 	defer v.DB.Close()
 	cfg := v.Config.AI
-	if cfg.Provider != "bedrock" {
-		t.Skipf("eval needs a bedrock vault, got provider %q", cfg.Provider)
+	if cfg.Provider != "gemini" {
+		t.Skipf("eval needs a gemini vault, got provider %q", cfg.Provider)
 	}
 	ctx := context.Background()
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, cfg.Bedrock, cfg, v.Root); err != nil {
-		t.Skipf("bedrock init (creds?): %v", err)
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, cfg.Gemini, cfg); err != nil {
+		t.Skipf("gemini init (creds?): %v", err)
 	}
-	emb, err := ai.DefaultRegistry.Embedder("bedrock")
+	emb, err := ai.DefaultRegistry.Embedder("gemini")
 	if err != nil || !emb.Available(ctx) {
-		t.Skip("bedrock embedder not available (no creds / no Nova access)")
+		t.Skip("gemini embedder not available (no creds)")
 	}
-	gen, err := ai.DefaultRegistry.Generator("bedrock")
+	gen, err := ai.DefaultRegistry.Generator("gemini")
 	if err != nil {
 		t.Skipf("no generator: %v", err)
 	}
@@ -199,7 +199,7 @@ func contrastConfigs() []SweepConfig {
 func buildJudges(ctx context.Context, t *testing.T, cfg ai.AIConfig) []Judge {
 	var judges []Judge
 	for _, jm := range judgeModels {
-		g, err := ai.NewBedrockGenerator(ctx, cfg.Bedrock, jm.id)
+		g, err := ai.NewGeminiGenerator(ctx, cfg.Gemini, jm.id)
 		if err != nil {
 			t.Logf("judge %s unavailable: %v", jm.name, err)
 			continue

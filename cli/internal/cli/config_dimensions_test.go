@@ -11,9 +11,9 @@ import (
 // provider would reject at embed time, silently breaking search) while accepting
 // the declared widths and leaving unconstrained models alone.
 func TestSetConfigValue_DimensionValidation(t *testing.T) {
-	cfg := ai.AIConfig{Provider: "bedrock", EmbeddingModel: "amazon.nova-2-multimodal-embeddings-v1:0"}
+	cfg := ai.AIConfig{Provider: "llama-local", EmbeddingModel: "embeddinggemma-2"}
 
-	for _, d := range []string{"256", "384", "1024", "3072"} {
+	for _, d := range []string{"128", "256", "512", "768"} {
 		if err := setConfigValue(&cfg, "ai.dimensions", d); err != nil {
 			t.Errorf("setConfigValue(ai.dimensions, %s) = %v, want nil (supported width)", d, err)
 		}
@@ -23,12 +23,12 @@ func TestSetConfigValue_DimensionValidation(t *testing.T) {
 	}
 
 	// An unsupported width is refused, and the prior value is left intact.
-	cfg.Dimensions = 1024
+	cfg.Dimensions = 768
 	if err := setConfigValue(&cfg, "ai.dimensions", "500"); err == nil {
 		t.Error("setConfigValue(ai.dimensions, 500) = nil, want error (unsupported)")
 	}
-	if cfg.Dimensions != 1024 {
-		t.Errorf("rejected value mutated config: dimensions = %d, want 1024", cfg.Dimensions)
+	if cfg.Dimensions != 768 {
+		t.Errorf("rejected value mutated config: dimensions = %d, want 768", cfg.Dimensions)
 	}
 
 	// Non-positive is refused.
@@ -37,7 +37,7 @@ func TestSetConfigValue_DimensionValidation(t *testing.T) {
 	}
 
 	// A model that declares no Matryoshka set is unconstrained.
-	cfg2 := ai.AIConfig{Provider: "bedrock", EmbeddingModel: "amazon.titan-embed-text-v2:0"}
+	cfg2 := ai.AIConfig{Provider: "gemini", EmbeddingModel: "custom-unconstrained-embed"}
 	if err := setConfigValue(&cfg2, "ai.dimensions", "512"); err != nil {
 		t.Errorf("setConfigValue(ai.dimensions, 512) for unconstrained model = %v, want nil", err)
 	}

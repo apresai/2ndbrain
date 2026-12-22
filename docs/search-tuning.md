@@ -77,33 +77,13 @@ appears only on a stamped value.
 
 Different embedding models have very different baseline distributions. Builtin recommendations:
 Google Gemini `gemini-embedding-2` / `gemini-embedding-001` `0.60` (native default; asymmetric retrieval via `RETRIEVAL_DOCUMENT` with title vs `RETRIEVAL_QUERY` with L2 unit normalization),
-Nova-2 `0.25` (measured on a real 151-doc vault under the asymmetric query purpose, see below),
-Nemotron-VL `0.60`, nomic-embed-text/Titan-v2/Cohere-embed `0.50`, mxbai/snowflake/bge-m3 `0.55`,
-all-minilm `0.35`. The rest are estimates from training objectives.
-
-### Nova asymmetric purpose (and why the threshold is low)
-
-Queries embed with Nova's `GENERIC_RETRIEVAL` purpose while documents stay `GENERIC_INDEX`:
-`ai.WithPurpose(ai.PurposeQuery)` at the query-embed call sites, while the index path keeps the
-default `PurposeIndex`. Measured on a real 151-doc vault, this lifts MRR@10 from 0.951 to 0.962
-and Recall@10 from 0.987 to 1.0, and widens match/noise separation from 0.077 to 0.115. But it
-collapses the cosine scale: true-match cosine drops to p50≈0.34 and unrelated-pair cosine to
-p95≈0.23 (vs ~0.80/~0.72 symmetric). So the Nova-2 threshold is `0.25`, not the old symmetric
-`0.65`, which would now reject every real match. The reproducible measurement is
-`internal/eval/asymmetry.go` (`2NB_EVAL_VAULT=<vault> go test ./internal/eval/ -run Asymmetric -v`,
-credential-gated).
-
-**Migration:** a vault carrying a pre-flip saved calibration (e.g. `0.65` in
-`.2ndbrain/models.yaml`) silently degrades to BM25-only. `2nb ai status` warns when an
-asymmetric model resolves a threshold above 0.45, and `2nb models calibrate` warns that its
-document-to-document sampling overstates the asymmetric search-time threshold (a query-side
-calibration is a tracked follow-up).
+Local Gemma `embeddinggemma-2` `0.60` (Gemma 4 encoder, Apache-2.0, Matryoshka 128/256/512/768),
+legacy `embeddinggemma-300m` `0.35`. The rest are estimates from training objectives.
 
 ### Configuring and reading the threshold
 
-Configure via `2nb config set ai.similarity_threshold 0.25`, save calibration via
-`2nb models calibrate --save`, or override per-query with `--threshold`. `2nb ai status` prints
-the active value and its source. `2nb models list` shows recommendations in a THRESHOLD column.
+Configure via `2nb config set ai.similarity_threshold 0.60`, save calibration via
+`2nb models calibrate --save`, or override per-query with `--threshold`. `2nb ai status` prints the active value and its source. `2nb models list` shows recommendations in a THRESHOLD column.
 Search results display `(rrf=X.XXX, cos=Y.YYY)` so semantic relevance is judgable directly.
 
 ### Calibration
@@ -139,22 +119,19 @@ the caller's limit trims it. It lives in the shared `internal/retrieve` pipeline
 `search`/`ask`/MCP all get it), reads raw chunk TEXT (decoupled from the embedder), and degrades
 to the RRF order on any failure.
 
-Providers:
+Provider:
 
-- **Cohere Rerank 3.5 on Amazon Bedrock** (`bedrockagentruntime.Rerank`, model
-  `cohere.rerank-v3-5:0`, **us-east-1 in-region only**, colocated with Nova-2), same AWS auth as
-  the embedder (`ai.BedrockReranker`).
 - A **local** reranker via the bundled llama.cpp engine (`llama-local`: `bge-reranker-v2-m3`
   over `llama-server`'s `/v1/rerank`, `ai.LlamaReranker`). The native engine is the route here
-  because ONNX needs CGO in the pure-Go build, and Ollama has no rerank endpoint.
+  because ONNX needs CGO in the pure-Go build.
 
-Both rerankers are in `BuiltinCatalog` as `type: "rerank"`, so `2nb models list` and the macOS
+`bge-reranker-v2-m3` is in `BuiltinCatalog` as `type: "rerank"`, so `2nb models list` and the macOS
 AI Hub (a Reranking catalog group plus an Active rerank slot with an on/off toggle) list and
-select them. Config: `ai.rerank.enabled` (default **false**), `ai.rerank.model`,
-`ai.rerank.candidate_docs` (over-fetch pool, default 50, ≤100 per the Bedrock per-query cap).
+select it. Config: `ai.rerank.enabled` (default **false**), `ai.rerank.model` (default
+`bge-reranker-v2-m3`), `ai.rerank.candidate_docs` (over-fetch pool, default 50).
 `ai status` (and its `--json` `rerank_enabled`/`rerank_model`/`rerank_available`) shows the
 slot; `retrieve.New` resolves the reranker from the registry only when enabled, so off means
-zero cloud calls.
+zero rerank calls.
 
 > [!IMPORTANT]
 > **Measured to NOT help; kept off by default; do not enable on a small vault.** On a real
@@ -163,9 +140,9 @@ zero cloud calls.
 > end-to-end LLM-jury **answer quality −0.125 composite** (grounding −0.21). This is the
 > textbook "retrieval is already saturated (R@10≈1.0), so a cross-encoder only reshuffles
 > already-good results and adds latency/cost" outcome, the same reason measuring killed
-> `TEXT_RETRIEVAL`. The stage ships because it is correct (the live Bedrock test ranks clear
-> cases right) and may help a much larger or noisier vault where retrieval isn't solved, but it
-> is **off by default and not recommended at this scale**. Re-measure before enabling:
+> `TEXT_RETRIEVAL`. The stage ships for much larger or noisier vaults where retrieval isn't
+> solved, but it is **off by default and not recommended at this scale**. Re-measure before
+> enabling:
 > `env 2NB_EVAL_VAULT=<vault> go test ./internal/eval/ -run 'RerankRetrievalAB|RerankAnswerAB|RerankFullNoteRetrievalAB' -v -count=1`
 > (retrieval chunk-input, answer-quality jury, and retrieval full-note-input respectively).
 
@@ -184,24 +161,20 @@ The cap is `ai.embed_concurrency` (`config set`, 1 to 64, or **`0` to return to 
 `0` was previously rejected by the setter despite its own error text promising it resolved to
 the per-provider default, so the only way back to automatic was hand-editing `config.yaml`). It
 defaults per-provider via `ProviderEmbedConcurrencyDefault` (`ai.ResolveEmbedConcurrency`):
-**bedrock 4**, openrouter 3, ollama 2 (`cli/internal/ai/ratelimit.go`).
+**gemini 4**, `llama-local` 2 (`cli/internal/ai/ratelimit.go`).
 
-The pass is self-correcting under throttling: `isBedrockRetryable` retries
-`ThrottlingException` (a client-fault 429 the old server-only predicate ignored) plus
-`ModelTimeoutException`/`ServiceUnavailableException`, with **exponential backoff + equal
-jitter** (`bedrockRetryDelay`, up to `maxBedrockAttempts`=5), so an over-set concurrency
-degrades to retries rather than failures. Find an account's real ceiling with
-`2nb ai embed-probe`, which ramps concurrency over a discarded sample of vault chunks and
-recommends the lowest level at ≥90% of peak throughput before throttling.
+The pass is self-correcting under throttling: Gemini retries `429 RESOURCE_EXHAUSTED` and
+transient `500`/`503` faults up to `5` attempts, honoring Google `RetryInfo` delays capped at
+`20s` per wait, and sub-batches chunks to at most `100` items and `48 KB` UTF-8 bytes per call,
+so an over-set concurrency degrades to retries rather than failures. Find an account's real
+ceiling with `2nb ai embed-probe`, which ramps concurrency over a discarded sample of vault
+chunks and recommends the lowest level at >=90% of peak throughput before throttling.
 
-Those retries used to be completely silent, and the difference matters: on a throttled
-account a single-note reindex measured 10 to 14s, a two-document embed pass 53.6s, and one
-search's query embedding 10.8s, against 0.7s for the same call unthrottled. Since 0.22.3
-every retry logs one INFO line (attempt, budget, the wait about to be taken, the classified
-cause) on all four Bedrock retry loops; the count is recorded per operation in
-`metrics.db.embed_retries` and printed by `2nb metrics`; and a call still running after two
-seconds prints a self-erasing stderr line naming the wait and, once a retry has happened, the
-cause. `2nb vault status` and `2nb ai status` print
+Every retry logs one INFO line (attempt, budget, the wait about to be taken, the classified
+cause); the count is recorded per operation in `metrics.db.embed_retries` and printed by
+`2nb metrics`; and a call still running after two seconds prints a self-erasing stderr line
+naming the wait and, once a retry has happened, the cause. `2nb vault status` and
+`2nb ai status` print
 "N throttled retries in the last index (embed_concurrency is C, automatic is A); consider
 lowering ai.embed_concurrency" when the last build rode out retries AND the configured
 concurrency is above the automatic value. Both conditions matter: at the automatic setting the

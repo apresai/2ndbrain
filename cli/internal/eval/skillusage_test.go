@@ -107,11 +107,11 @@ func TestSkillUsageSelection(t *testing.T) {
 		t.Skip("set 2NB_SKILL_EVAL=1 to run the skill-usage eval (spends real tokens)")
 	}
 	ctx := context.Background()
-	cfg := ai.BedrockConfig{Profile: "default", Region: "us-east-1"}
-	if !ai.CheckBedrockCredentials(ctx, cfg) {
-		t.Skip("AWS credentials not configured")
+	cfg := ai.DefaultAIConfig().Gemini
+	if !ai.CheckGeminiCredentials(ctx, cfg) {
+		t.Skip("Gemini credentials not configured")
 	}
-	gen, err := ai.NewBedrockGenerator(ctx, cfg, "us.anthropic.claude-haiku-4-5-20251001-v1:0")
+	gen, err := ai.NewGeminiGenerator(ctx, cfg, ai.DefaultGeminiGenerationModel)
 	if err != nil {
 		t.Skipf("generator: %v", err)
 	}

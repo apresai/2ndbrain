@@ -537,18 +537,18 @@ func TestLinkFixEval(t *testing.T) {
 	}
 	ctx := context.Background()
 	initAIProviders(v)
-	gen, err := ai.DefaultRegistry.Generator("bedrock")
+	gen, err := ai.DefaultRegistry.Generator("gemini")
 	if err != nil {
 		t.Skipf("no generator (creds?): %v", err)
 	}
 	if !gen.Available(ctx) {
-		t.Skip("bedrock generator unavailable (no creds)")
+		t.Skip("gemini generator unavailable (no creds)")
 	}
 	judgeModel := os.Getenv("LINKFIX_EVAL_JUDGE")
 	if judgeModel == "" {
-		judgeModel = "us.anthropic.claude-sonnet-4-6"
+		judgeModel = "gemini-4-neon"
 	}
-	judge, err := ai.NewBedrockGenerator(ctx, cfg.Bedrock, judgeModel)
+	judge, err := ai.NewGeminiGenerator(ctx, cfg.Gemini, judgeModel)
 	if err != nil {
 		t.Skipf("judge: %v", err)
 	}

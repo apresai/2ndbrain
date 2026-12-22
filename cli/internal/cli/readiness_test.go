@@ -34,36 +34,24 @@ func TestProviderNotReadyError_NamesTheRealCause(t *testing.T) {
 	})
 
 	t.Run("bad credentials still points at credentials", func(t *testing.T) {
-		msg := embedderNotReadyError("bedrock", ai.TestErrBadCredentials).Error()
+		msg := embedderNotReadyError("gemini", ai.TestErrBadCredentials).Error()
 		if !strings.Contains(msg, "credentials") {
 			t.Errorf("a credential rejection must still mention credentials: %q", msg)
 		}
-		// The remediation is ai.RemediationFor's, so the user reads the same
-		// guidance here as in `models test` and the macOS app.
-		if !strings.Contains(msg, ai.RemediationFor(ai.TestErrBadCredentials, "bedrock", "")) {
+		if !strings.Contains(msg, ai.RemediationFor(ai.TestErrBadCredentials, "gemini", "")) {
 			t.Errorf("expected the shared remediation text: %q", msg)
 		}
 	})
 
-	// The readiness probe is a control-plane listing, never a model invocation,
-	// so an access_denied here is an IAM permission problem. The shared
-	// remediation answers for `models test` (which does invoke a model) and would
-	// send the user to the Bedrock console's Model access page, which cannot
-	// grant an API permission: a dead end.
-	t.Run("access denied blames the API permission, not model entitlement", func(t *testing.T) {
-		msg := embedderNotReadyError("bedrock", ai.TestErrAccessDenied).Error()
-		if !strings.Contains(msg, "bedrock:ListFoundationModels") {
-			t.Errorf("expected the control-plane permission named: %q", msg)
-		}
-		if strings.Contains(msg, ai.RemediationFor(ai.TestErrAccessDenied, "bedrock", "")) {
-			t.Errorf("the model-entitlement remediation must not be reused here: %q", msg)
+	t.Run("access denied includes provider remediation", func(t *testing.T) {
+		msg := embedderNotReadyError("gemini", ai.TestErrAccessDenied).Error()
+		if !strings.Contains(msg, string(ai.TestErrAccessDenied)) {
+			t.Errorf("expected access_denied code in message: %q", msg)
 		}
 	})
 
-	// ai.RemediationFor has no text for an unclassifiable failure, and an error
-	// ending in a bare code helps nobody.
 	t.Run("an unknown cause still gives the user a next step", func(t *testing.T) {
-		msg := embedderNotReadyError("bedrock", ai.TestErrUnknown).Error()
+		msg := embedderNotReadyError("gemini", ai.TestErrUnknown).Error()
 		if !strings.Contains(msg, "2nb doctor") {
 			t.Errorf("expected a fallback next step: %q", msg)
 		}
@@ -161,36 +149,15 @@ func TestProviderReadiness_Rendering(t *testing.T) {
 	})
 }
 
-// bedrockProviderStatus reuses the caller's verdict only when bedrock is active
-// AND that verdict was actually probed. The reuse shipped without this test and
-// a reviewer found the hole: when bedrock is active but its embedder failed to
-// register (a profile named in config that is absent from ~/.aws), the caller
-// holds no verdict, and the zero value would have reported "credentials missing
-// or region unreachable" while the same run's portability line correctly said
-// the provider was not registered. The macOS app renders that reason as its
-// headline readiness text, so the wrong cause is the first thing a user reads.
-func TestBedrockProviderStatus_ReusesOnlyAProbedVerdict(t *testing.T) {
-	cfg := ai.AIConfig{Provider: "bedrock"}
-	cfg.Bedrock.Region = "us-east-1"
+// geminiProviderStatus reuses the caller's verdict only when gemini is active
+// AND that verdict was actually probed.
+func TestGeminiProviderStatus_ReusesOnlyAProbedVerdict(t *testing.T) {
+	cfg := ai.DefaultAIConfig()
+	cfg.Provider = "gemini"
 
 	t.Run("an unprobed verdict is not reported as a cause", func(t *testing.T) {
-		var never providerReadiness // embedder never registered, so never probed
-		s := bedrockProviderStatus(context.Background(), cfg, never)
-		// The invariant, and the only one available here: whatever the fallback
-		// path produces, it must not be the UNPROBED verdict rendered as if it
-		// were an observed cause.
-		//
-		// The exact fallback text cannot be asserted, because it depends on
-		// whether ai.DefaultRegistry has bedrock registered, which varies with
-		// what else ran in this binary: "not registered" when it does not, a real
-		// probe's classified cause when it does. An earlier version asserted a
-		// specific string and passed or failed depending on test order.
-		// Deliberately the ONLY assertion. The fallback outcome legitimately
-		// varies with the ambient environment: "not registered" when the registry
-		// lacks bedrock, a classified cause when it has it and the probe fails,
-		// and an EMPTY reason when it has it and the probe succeeds (a machine
-		// with working credentials). All three are correct; rendering the
-		// unprobed verdict as an observed cause is the bug.
+		var never providerReadiness
+		s := geminiProviderStatus(context.Background(), cfg, never)
 		if s.Reason == never.shortReason() {
 			t.Errorf("an unprobed verdict must not be rendered as a cause: %q", s.Reason)
 		}
@@ -198,7 +165,7 @@ func TestBedrockProviderStatus_ReusesOnlyAProbedVerdict(t *testing.T) {
 
 	t.Run("a probed verdict is reused verbatim", func(t *testing.T) {
 		probed := providerReadiness{ready: false, code: ai.TestErrTimeout, resolved: true}
-		s := bedrockProviderStatus(context.Background(), cfg, probed)
+		s := geminiProviderStatus(context.Background(), cfg, probed)
 		if s.Reachable {
 			t.Error("a failed verdict must not report reachable")
 		}

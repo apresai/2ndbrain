@@ -86,9 +86,9 @@ func TestLoadHistoryArg_FilePath(t *testing.T) {
 // assert the answer is grounded in the document. The condense rewrite itself
 // is asserted loosely in TestCondenseQuestion_Bedrock; here it just has to
 // not break retrieval.
-func TestAskWithHistory_E2E_Bedrock(t *testing.T) {
-	if !ai.CheckBedrockCredentials(context.Background(), ai.DefaultAIConfig().Bedrock) {
-		t.Skip("AWS credentials not configured for Bedrock")
+func TestAskWithHistory_E2E_Gemini(t *testing.T) {
+	if !ai.CheckGeminiCredentials(context.Background(), ai.DefaultAIConfig().Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 	_, root := newContractVault(t)
 

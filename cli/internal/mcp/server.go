@@ -16,7 +16,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// withTimeout wraps a tool handler so a slow upstream (Bedrock, OpenRouter)
+// withTimeout wraps a tool handler so a slow upstream (Gemini, llama-local)
 // can't hang the MCP client indefinitely. Budgets are per-tool: read-only
 // graph/metadata calls get a tight bound; generation/index calls get room
 // for real work. The MCP library doesn't expose a per-tool deadline knob,
@@ -55,14 +55,12 @@ const (
 	// was misattributed to the search tool.
 	tSearch = mcpEmbedBudget + 30*time.Second
 	// tGenerate wraps kb_ask / kb_polish: one retrieval embed (mcpEmbedBudget)
-	// plus a generation call whose worst case is the mantle plane's full
-	// retry budget. The old flat 120s sat far inside that budget and killed
-	// working cold-start reasoning models mid-answer.
+	// plus a generation call whose worst case is the Gemini retry budget.
 	// The trailing slack covers the pre-generation work (Available probe,
 	// retrieval, context assembly) so the tool bound can never fire while
 	// the inner transport bound would still legitimately succeed: strict
 	// containment, never equality, same rule as tSearch.
-	tGenerate = ai.MantleWorstCase + mcpEmbedBudget + 30*time.Second
+	tGenerate = ai.GeminiWorstCase + mcpEmbedBudget + 30*time.Second
 	tIndex    = 300 * time.Second
 )
 

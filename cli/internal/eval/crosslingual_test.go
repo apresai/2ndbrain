@@ -14,18 +14,18 @@ import (
 //
 //	# Export AWS / Bedrock credentials in your shell environment
 //	go test ./internal/eval/ -run CrossLingual -v
-func TestNovaCrossLingual_Bedrock(t *testing.T) {
+func TestCrossLingual_Gemini(t *testing.T) {
 	cfg := ai.DefaultAIConfig()
 	ctx := context.Background()
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, cfg.Bedrock, cfg, ""); err != nil {
-		t.Skipf("bedrock init (creds?): %v", err)
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, cfg.Gemini, cfg); err != nil {
+		t.Skipf("gemini init (creds?): %v", err)
 	}
-	emb, err := ai.DefaultRegistry.Embedder("bedrock")
+	emb, err := ai.DefaultRegistry.Embedder("gemini")
 	if err != nil {
-		t.Skipf("no bedrock embedder: %v", err)
+		t.Skipf("no gemini embedder: %v", err)
 	}
 	if !emb.Available(ctx) {
-		t.Skip("bedrock embedder not available (no creds / no Nova access)")
+		t.Skip("gemini embedder not available (no creds)")
 	}
 
 	// Same concept, six languages (English anchor first).

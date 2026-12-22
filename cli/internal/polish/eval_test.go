@@ -30,15 +30,15 @@ func TestPolishPromptEval(t *testing.T) {
 		t.Skip("set RUN_POLISH_EVAL=1 to run the paid prompt-selection experiment")
 	}
 	cfg := ai.DefaultAIConfig()
-	if !ai.CheckBedrockCredentials(ctx, cfg.Bedrock) {
-		t.Skip("AWS credentials not configured for Bedrock")
+	if !ai.CheckGeminiCredentials(ctx, cfg.Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 
-	gen, err := ai.NewBedrockGenerator(ctx, cfg.Bedrock, cfg.GenerationModel)
+	gen, err := ai.NewGeminiGenerator(ctx, cfg.Gemini, cfg.GenerationModel)
 	if err != nil {
 		t.Fatalf("generator: %v", err)
 	}
-	judge, err := ai.NewBedrockGenerator(ctx, cfg.Bedrock, "us.anthropic.claude-sonnet-4-6")
+	judge, err := ai.NewGeminiGenerator(ctx, cfg.Gemini, "gemini-4-neon")
 	if err != nil {
 		t.Fatalf("judge: %v", err)
 	}

@@ -99,7 +99,7 @@ func crossDependency() {
 
 @Test("modelCheck maps a probe; nil probe is a fail")
 func modelCheckMapping() {
-    let ok = AIProbeResult(modelID: "m", provider: "bedrock", modelType: "embedding", ok: true, detail: "fine", latency: "120ms", errorCode: nil, remediation: nil, invokeStrategy: nil)
+    let ok = AIProbeResult(modelID: "gemini-embedding-2", provider: "gemini", modelType: "embedding", ok: true, detail: "fine", latency: "120ms", errorCode: nil, remediation: nil, invokeStrategy: nil)
     #expect(ClaudeCodeHealth.modelCheck(ok, label: "Embedding").state == .pass)
     #expect(ClaudeCodeHealth.modelCheck(nil, label: "Generation").state == .fail)
 }
@@ -126,19 +126,19 @@ func reapResultToleratesNullArrays() throws {
 func modelCheckCodeAwareAdvice() {
     // incompatible: credentials are fine; the advice must not send the user
     // to verify them (the misleading text this replaces).
-    let incompatible = AIProbeResult(modelID: "xai.grok-4.6", provider: "bedrock", modelType: "generation", ok: false, detail: "unsupported", latency: "10ms", errorCode: "incompatible", remediation: nil, invokeStrategy: nil)
+    let incompatible = AIProbeResult(modelID: "gemini-4-hydrogen", provider: "gemini", modelType: "generation", ok: false, detail: "unsupported", latency: "10ms", errorCode: "incompatible", remediation: nil, invokeStrategy: nil)
     let incFix = ClaudeCodeHealth.modelCheck(incompatible, label: "Generation").fix
     #expect(incFix != nil && incFix?.contains("verify provider credentials") == false)
 
     // The CLI's own remediation wins when the taxonomy carries one.
-    let denied = AIProbeResult(modelID: "us.anthropic.claude-opus-4-8", provider: "bedrock", modelType: "generation", ok: false, detail: "403", latency: "50ms", errorCode: "access_denied", remediation: "request access in the AWS console", invokeStrategy: nil)
-    #expect(ClaudeCodeHealth.modelCheck(denied, label: "Generation").fix == "request access in the AWS console")
+    let denied = AIProbeResult(modelID: "gemini-4-hydrogen", provider: "gemini", modelType: "generation", ok: false, detail: "403", latency: "50ms", errorCode: "access_denied", remediation: "enable the Vertex AI API in the Google Cloud console", invokeStrategy: nil)
+    #expect(ClaudeCodeHealth.modelCheck(denied, label: "Generation").fix == "enable the Vertex AI API in the Google Cloud console")
 
     // No code at all (pre-taxonomy CLI): the generic hint remains the floor.
-    let bare = AIProbeResult(modelID: "m", provider: "bedrock", modelType: "generation", ok: false, detail: "boom", latency: "5ms", errorCode: nil, remediation: nil, invokeStrategy: nil)
+    let bare = AIProbeResult(modelID: "m", provider: "gemini", modelType: "generation", ok: false, detail: "boom", latency: "5ms", errorCode: nil, remediation: nil, invokeStrategy: nil)
     #expect(ClaudeCodeHealth.modelCheck(bare, label: "Generation").fix == "verify provider credentials (2nb ai status)")
 
     // A pass carries no fix.
-    let ok = AIProbeResult(modelID: "m", provider: "bedrock", modelType: "embedding", ok: true, detail: nil, latency: "120ms", errorCode: nil, remediation: nil, invokeStrategy: nil)
+    let ok = AIProbeResult(modelID: "m", provider: "gemini", modelType: "embedding", ok: true, detail: nil, latency: "120ms", errorCode: nil, remediation: nil, invokeStrategy: nil)
     #expect(ClaudeCodeHealth.modelCheck(ok, label: "Embedding").fix == nil)
 }

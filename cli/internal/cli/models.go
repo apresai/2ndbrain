@@ -156,7 +156,7 @@ func init() {
 	modelsListCmd.Flags().BoolVar(&modelsDiscover, "discover", false, "Include vendor-discovered models, served from the 24h discovery cache")
 	modelsListCmd.Flags().BoolVar(&modelsRefresh, "refresh", false, "With --discover, re-walk the vendor APIs instead of using the cache")
 	modelsListCmd.Flags().BoolVar(&modelsCheckStatus, "status", false, "Probe provider reachability and credentials")
-	modelsListCmd.Flags().StringVar(&modelsProvider, "provider", "", "Filter by provider: gemini, bedrock, openrouter, ollama, llama-local")
+	modelsListCmd.Flags().StringVar(&modelsProvider, "provider", "", "Filter by provider: gemini, llama-local")
 	modelsListCmd.Flags().BoolVar(&modelsPromote, "promote", false, "Test unverified discovered models and add those that pass (requires --discover)")
 	modelsListCmd.Flags().StringVar(&modelsPromoteScope, "scope", "vault", "Catalog scope for --promote: vault or global")
 	modelsListCmd.Flags().BoolVar(&modelsEnabledOnly, "enabled-only", false, "Exclude models explicitly disabled by the user (use for GUI dropdowns)")
@@ -167,7 +167,7 @@ func init() {
 	_ = modelsListCmd.RegisterFlagCompletionFunc("type", completeModelTypes)
 	_ = modelsListCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsTestCmd.Flags().StringVar(&testProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (auto-detected if omitted)")
+	modelsTestCmd.Flags().StringVar(&testProvider, "provider", "", "Provider: gemini, llama-local (auto-detected if omitted)")
 	modelsTestCmd.Flags().StringVar(&testModelType, "type", "", "Model type: embedding or generation (auto-detected if omitted)")
 	modelsTestCmd.Flags().BoolVar(&testSave, "save", false, "Save the probe result to the user catalog, pass or fail (a pass sets tier=user_verified; a failure records the classified test error)")
 	modelsTestCmd.Flags().StringVar(&testSaveScope, "scope", "vault", "Catalog scope when --save is set: vault or global")
@@ -175,7 +175,7 @@ func init() {
 	_ = modelsTestCmd.RegisterFlagCompletionFunc("type", completeModelTypes)
 	_ = modelsTestCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsAddCmd.Flags().StringVar(&addProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
+	modelsAddCmd.Flags().StringVar(&addProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsAddCmd.Flags().StringVar(&addType, "type", "", "Type: embedding or generation (required)")
 	modelsAddCmd.Flags().StringVar(&addName, "name", "", "Human-readable name")
 	modelsAddCmd.Flags().IntVar(&addDimensions, "dimensions", 0, "Embedding dimensions (embedding models only)")
@@ -192,27 +192,27 @@ func init() {
 	_ = modelsAddCmd.RegisterFlagCompletionFunc("type", completeModelTypes)
 	_ = modelsAddCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsRemoveCmd.Flags().StringVar(&removeProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
+	modelsRemoveCmd.Flags().StringVar(&removeProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsRemoveCmd.Flags().StringVar(&removeScope, "scope", "vault", "Scope: vault or global")
 	_ = modelsRemoveCmd.MarkFlagRequired("provider")
 	_ = modelsRemoveCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsRemoveCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsEnableCmd.Flags().StringVar(&enableProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
+	modelsEnableCmd.Flags().StringVar(&enableProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsEnableCmd.Flags().StringVar(&enableScope, "scope", "vault", "Scope: vault or global")
 	modelsEnableCmd.Flags().StringVar(&enableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. anthropic, amazon, google). Omits <model-id>.")
 	_ = modelsEnableCmd.MarkFlagRequired("provider")
 	_ = modelsEnableCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsEnableCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsDisableCmd.Flags().StringVar(&disableProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
+	modelsDisableCmd.Flags().StringVar(&disableProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsDisableCmd.Flags().StringVar(&disableScope, "scope", "vault", "Scope: vault or global")
 	modelsDisableCmd.Flags().StringVar(&disableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. anthropic, amazon, google). Omits <model-id>.")
 	_ = modelsDisableCmd.MarkFlagRequired("provider")
 	_ = modelsDisableCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsDisableCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsEnableStateCmd.Flags().StringVar(&enableStateProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
+	modelsEnableStateCmd.Flags().StringVar(&enableStateProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsEnableStateCmd.Flags().StringVar(&enableStateScope, "scope", "vault", "Scope: vault or global")
 	modelsEnableStateCmd.Flags().StringVar(&enableStateValue, "state", "", "State: default, enabled, disabled (required)")
 	_ = modelsEnableStateCmd.MarkFlagRequired("provider")
@@ -344,14 +344,6 @@ func runModelsList(cmd *cobra.Command, args []string) error {
 			entry := promotedEntry(&m, result)
 			preserveRoutingFields(scope, v.Root, &entry)
 			adoptCandidateRouting(&entry, m)
-			// Stamp the probed route LAST, so the save lands on the endpoint
-			// that was actually called. promotedEntry copies no route, and
-			// preserveRoutingFields' unique-row fallback would otherwise
-			// supply a SIBLING's: a classic promote of a dual-plane id saved
-			// under the stored mantle route, overwriting that row's real
-			// verdict with a false positive that even carried the mantle
-			// strategy. adoptCandidateRouting cannot correct it (fill-only-empty).
-			persistProbedRegion(&entry, result, ai.ResolveBedrockConfig(v.Config.AI.Bedrock).Region)
 			preserveUserFacts(scope, v.Root, &entry)
 			preserveUserThreshold(scope, v.Root, &entry)
 			// Wholesale: a passing probe records a complete fresh verdict.
@@ -386,19 +378,10 @@ func runModelsList(cmd *cobra.Command, args []string) error {
 // (--promote and models verify).
 const probeConcurrency = 5
 
-// probeModelsConcurrently runs TestProbeModel over models with a bounded
+// probeModelsConcurrently runs TestProbeModelInfo over models with a bounded
 // worker pool. onResult runs under a shared mutex (safe to print and save
-// from) with n as the 1-based completion counter. vaultRoot scopes the
-// user-catalog invoke-strategy lookups inside each probe.
+// from) with n as the 1-based completion counter.
 func probeModelsConcurrently(ctx context.Context, cfg ai.AIConfig, vaultRoot string, models []ai.ModelInfo, onResult func(n int, m ai.ModelInfo, result *ai.TestProbeResult, err error)) {
-	probeModelsConcurrentlyRegions(ctx, cfg, vaultRoot, models, nil, onResult)
-}
-
-// probeModelsConcurrentlyRegions is probeModelsConcurrently with a region set:
-// each failing classic-Bedrock probe retries sequentially in the next included
-// region inside its own worker slot (see ai.TestProbeModelInRegions). A nil or
-// single-region set is exactly the old behavior.
-func probeModelsConcurrentlyRegions(ctx context.Context, cfg ai.AIConfig, vaultRoot string, models []ai.ModelInfo, regions []string, onResult func(n int, m ai.ModelInfo, result *ai.TestProbeResult, err error)) {
 	sem := make(chan struct{}, probeConcurrency)
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -412,11 +395,7 @@ func probeModelsConcurrentlyRegions(ctx context.Context, cfg ai.AIConfig, vaultR
 			defer func() { <-sem }()
 
 			n := int(counter.Add(1))
-			// The hinted variant: batch candidates are full ModelInfo rows, so
-			// a mantle-DISCOVERED model (no catalog entry) carries its own
-			// InvokeStrategy/Region and probes over the right plane. Catalog
-			// resolution still wins inside.
-			result, err := ai.TestProbeModelInfoInRegions(ctx, cfg, m, vaultRoot, regions)
+			result, err := ai.TestProbeModelInfo(ctx, cfg, m, vaultRoot)
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -490,13 +469,8 @@ func printModelRow(w *tabwriter.Writer, m ai.ModelInfo, showStatus bool) {
 // for the same reason; leaving `models list` without it made the two commands
 // contradict each other.
 func routeLabel(m ai.ModelInfo) string {
-	if m.Provider != "bedrock" || m.Plane == "" {
-		return "-"
-	}
-	if m.Region == "" {
-		return string(m.Plane)
-	}
-	return string(m.Plane) + " " + m.Region
+	_ = m
+	return "-"
 }
 
 // benchLabel renders the latest benchmark summary compactly: retrieval
@@ -632,20 +606,13 @@ func runModelsTest(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Testing %s...\n", args[0])
 	}
 
-	// Region-aware like verify: a pinned model re-checks primary (self-heal)
-	// and the included regions apply, so `models test --save` can never
-	// freeze a stale pin that verify would have cleared. A route-qualified
-	// argument names the endpoint; TestProbeModelInfoInRegions honors a
-	// candidate that already has Plane/Region set.
 	m := ai.ModelInfo{
 		ID:       ref.ID,
 		Provider: ref.Provider,
 		Type:     testModelType,
-		Plane:    ref.Plane,
-		Region:   ref.Region,
 	}
 	probeStart := time.Now()
-	result, err := ai.TestProbeModelInfoInRegions(ctx, aiCfg, m, vaultRoot, ai.ResolveBedrockRegions(aiCfg.Bedrock))
+	result, err := ai.TestProbeModelInfo(ctx, aiCfg, m, vaultRoot)
 	if err != nil {
 		return err
 	}
@@ -768,9 +735,6 @@ func runModelsAdd(cmd *cobra.Command, args []string) error {
 	ref, err := parseModelRef(args[0], addProvider)
 	if err != nil {
 		return err
-	}
-	if ref.Plane != "" || ref.Region != "" {
-		return fmt.Errorf("models add takes a bare model id, not a route; add %s (then pick a route with models discover or config set)", ref.ID)
 	}
 	modelID := ref.ID
 	if ref.Provider != "" {
@@ -897,14 +861,6 @@ func mergeAddCatalogEntry(cmd *cobra.Command, existing, patch ai.ModelInfo, pric
 	out.ID = patch.ID
 	out.Provider = patch.Provider
 	out.Type = patch.Type
-	// `models add` describes a MODEL, not one of its endpoints: it takes no
-	// route argument and its fields (name, prices, dimensions, context length,
-	// notes) are all model-level. Writing it route-less makes it a template,
-	// whose facts retireSupersededTemplates distributes to every concrete
-	// route. Inheriting `existing`'s route instead landed the edit on whichever
-	// row sorted first, so a price override applied to one region and not its
-	// siblings.
-	out.Plane, out.Region = "", ""
 	if patch.Name != "" {
 		out.Name = patch.Name
 	} else if out.Name == "" && findBuiltinModel(patch.Provider, patch.ID) == nil {
@@ -972,7 +928,7 @@ func runModelsRemove(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	n, err := ai.RemoveUserCatalogEntry(scope, vaultRoot, ai.RouteKey{
-		Provider: ref.Provider, ID: ref.ID, Plane: ref.Plane, Region: ref.Region,
+		Provider: ref.Provider, ID: ref.ID,
 	})
 	if err != nil {
 		return fmt.Errorf("remove: %w", err)
@@ -980,7 +936,7 @@ func runModelsRemove(cmd *cobra.Command, args []string) error {
 	if n == 0 {
 		return fmt.Errorf("nothing matched %s in %s catalog", args[0], scope)
 	}
-	slog.Info("models remove", "provider", ref.Provider, "model", ref.ID, "plane", ref.Plane, "region", ref.Region, "removed", n, "scope", scope)
+	slog.Info("models remove", "provider", ref.Provider, "model", ref.ID, "removed", n, "scope", scope)
 	if done, err := emitStructured(cmd, ModelsCatalogResult{
 		Action: cmd.Name(), Provider: ref.Provider, Model: ref.ID,
 		Scope: string(scope), Rows: n,
@@ -991,12 +947,42 @@ func runModelsRemove(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
-// parseModelRef parses a positional model-id argument as a route ref.
+// modelRef holds a parsed provider|id argument.
+type modelRef struct {
+	Provider string
+	ID       string
+}
+
+func (r modelRef) Matches(m ai.ModelInfo) bool {
+	if r.Provider != "" && m.Provider != r.Provider {
+		return false
+	}
+	return m.ID == r.ID
+}
+
+// parseModelRef parses a positional model-id argument as optional "provider|id".
 // An omitted provider is filled from flagProvider (the command's --provider).
-func parseModelRef(raw, flagProvider string) (ai.RouteRef, error) {
-	ref, err := ai.ParseRouteRef(raw)
-	if err != nil {
-		return ref, err
+func parseModelRef(raw, flagProvider string) (modelRef, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return modelRef{}, fmt.Errorf("empty model id")
+	}
+	var ref modelRef
+	if p, id, ok := strings.Cut(s, "|"); ok {
+		p = strings.TrimSpace(p)
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return modelRef{}, fmt.Errorf("invalid model id %q: missing model id after '|'", raw)
+		}
+		if p != "" && !ai.IsKnownProvider(p) {
+			if ai.IsRemovedProvider(p) {
+				return modelRef{}, fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", p)
+			}
+			return modelRef{}, fmt.Errorf("unknown provider %q in %q (valid: %s)", p, raw, strings.Join(ai.KnownProviders, ", "))
+		}
+		ref = modelRef{Provider: p, ID: id}
+	} else {
+		ref = modelRef{ID: s}
 	}
 	if ref.Provider == "" {
 		ref.Provider = flagProvider
@@ -1223,8 +1209,6 @@ func catalogEntryFromTestResult(ctx context.Context, cfg ai.AIConfig, vaultRoot 
 	probed := ai.RouteKey{
 		Provider: result.Provider,
 		ID:       result.ModelID,
-		Plane:    result.Plane,
-		Region:   result.Region,
 	}
 	var base *ai.ModelInfo
 	if current, ok := findModelInfoForRoute(ctx, cfg, vaultRoot, probed); ok {
@@ -1239,21 +1223,11 @@ func catalogEntryFromTestResult(ctx context.Context, cfg ai.AIConfig, vaultRoot 
 		entry.TestError = ""
 		entry.TestErrorCode = ""
 	} else if base != nil {
-		// Built from the result, NOT copied from `base`. The old wholesale copy
-		// (`entry = *base`) carried every field of a MERGED row into the user
-		// file: the builtin's similarity threshold, its name, its dimensions,
-		// its context length, its notes and its curation. A failing probe must
-		// mint none of that. Only the ROUTE is taken from the base row, and
-		// only as a starting point: persistProbedRegion overwrites plane and
-		// region from the result below, and preserveRoutingFields restores the
-		// stored invoke strategy and endpoint at the save site.
 		entry = ai.ModelInfo{
 			ID:             result.ModelID,
 			Provider:       result.Provider,
 			Type:           result.Type,
 			Tier:           ai.TierUnverified,
-			Plane:          base.Plane,
-			Region:         base.Region,
 			InvokeStrategy: base.InvokeStrategy,
 			Endpoint:       base.Endpoint,
 		}
@@ -1276,7 +1250,9 @@ func catalogEntryFromTestResult(ctx context.Context, cfg ai.AIConfig, vaultRoot 
 		entry.TestError = result.Detail
 		entry.TestErrorCode = string(result.Code)
 	}
-	persistProbedRegion(&entry, result, ai.ResolveBedrockConfig(cfg.Bedrock).Region)
+	if result.Strategy != "" {
+		entry.InvokeStrategy = result.Strategy
+	}
 	return entry
 }
 
@@ -1313,7 +1289,7 @@ func catalogEntryFromTestResult(ctx context.Context, cfg ai.AIConfig, vaultRoot 
 // every calibrated row exactly as it was.
 func preserveUserThreshold(scope ai.UserCatalogScope, vaultRoot string, entry *ai.ModelInfo) {
 	entry.RecommendedSimilarityThreshold, entry.ThresholdSource = 0, ""
-	existing, ok := ai.UserCatalogRouteToPreserve(scope, vaultRoot, entry.Route())
+	existing, ok := ai.UserCatalogEntry(scope, vaultRoot, entry.Route())
 	if !ok || !ai.IsUserThreshold(existing) {
 		return
 	}
@@ -1351,7 +1327,7 @@ func preserveUserThreshold(scope ai.UserCatalogScope, vaultRoot string, entry *a
 // Per fact, because the three are independent: a row that authored only its
 // context length must not drag an unlisted stale name along with it.
 func preserveUserFacts(scope ai.UserCatalogScope, vaultRoot string, entry *ai.ModelInfo) {
-	existing, ok := ai.UserCatalogRouteToPreserve(scope, vaultRoot, entry.Route())
+	existing, ok := ai.UserCatalogEntry(scope, vaultRoot, entry.Route())
 	if !ok {
 		return
 	}
@@ -1405,23 +1381,11 @@ func preserveUserFacts(scope ai.UserCatalogScope, vaultRoot string, entry *ai.Mo
 }
 
 func preserveRoutingFields(scope ai.UserCatalogScope, vaultRoot string, entry *ai.ModelInfo) {
-	// Resolve by route where the entry knows it, else by a UNIQUE row for the
-	// model. A probe result turned into a save often carries no plane yet, so
-	// an exact-route lookup would find nothing and the routing this function
-	// exists to rescue would be lost. Where several routes are stored the
-	// resolver deliberately returns nothing rather than grafting one
-	// endpoint's routing onto another.
-	existing, ok := ai.UserCatalogRouteToPreserve(scope, vaultRoot, entry.Route())
+	existing, ok := ai.UserCatalogEntry(scope, vaultRoot, entry.Route())
 	if !ok {
-		slog.Debug("preserve routing fields: no unique existing scope entry, nothing to carry",
-			"provider", entry.Provider, "model", entry.ID, "scope", scope)
 		return
 	}
 	var carried []string
-	if entry.Plane == "" && existing.Plane != "" {
-		entry.Plane = existing.Plane
-		carried = append(carried, "plane")
-	}
 	if entry.InvokeStrategy == "" && existing.InvokeStrategy != "" {
 		entry.InvokeStrategy = existing.InvokeStrategy
 		carried = append(carried, "invoke_strategy")
@@ -1429,10 +1393,6 @@ func preserveRoutingFields(scope ai.UserCatalogScope, vaultRoot string, entry *a
 	if entry.Endpoint == "" && existing.Endpoint != "" {
 		entry.Endpoint = existing.Endpoint
 		carried = append(carried, "endpoint")
-	}
-	if entry.Region == "" && existing.Region != "" && entry.InvokeStrategy == ai.StrategyBedrockMantleResponses {
-		entry.Region = existing.Region
-		carried = append(carried, "region")
 	}
 	if len(carried) > 0 {
 		slog.Debug("preserve routing fields: carried from existing scope entry",
@@ -1481,40 +1441,7 @@ func adoptCandidateRouting(entry *ai.ModelInfo, candidate ai.ModelInfo) {
 // route key the verdict is saved under. Stamping only the region would leave a
 // row whose key differs from the endpoint that was actually probed.
 func persistProbedRegion(entry *ai.ModelInfo, result *ai.TestProbeResult, primaryRegion string) {
-	if result.Provider != "bedrock" {
-		return
-	}
-	// AUTHORITATIVE, not fill-only-empty. The probe result is by definition
-	// the truth about which endpoint was called, so it must overwrite whatever
-	// route the base row carried.
-	//
-	// Fill-only-empty was wrong here in a way that destroyed state. The base
-	// row comes from a lookup that falls back to (provider, id) first-match
-	// when the exact route is absent, and on a FAILED probe
-	// catalogEntryFromTestResult copies that row wholesale (`entry = *base`),
-	// route fields included. A non-empty stale Region then blocked its own
-	// correction, so a failed probe of us-east-1 was saved onto the
-	// us-east-2 row: the good endpoint's pass was overwritten with a failure
-	// it never had, no row was created for the endpoint that actually failed,
-	// and since access_denied is region-retryable, routeDemoted then sorted
-	// the previously-working route last.
-	if result.Region != "" {
-		entry.Region = result.Region
-	}
-	if result.Plane != "" {
-		entry.Plane = result.Plane
-	}
-	// The envelope too. preserveRoutingFields can graft a SIBLING's
-	// invoke_strategy onto the row (it is fill-only-empty, and the sibling is
-	// the only match when the exact route is absent), which left classic rows
-	// carrying bedrock_mantle_responses. Harmless for dispatch today, since
-	// NewBedrockGenerationForRoute switches on plane and ignores Strategy, but
-	// it is a lie in the catalog that never self-heals.
-	if result.Strategy != "" {
-		entry.InvokeStrategy = result.Strategy
-	} else if result.Plane == ai.PlaneClassic && entry.InvokeStrategy == ai.StrategyBedrockMantleResponses {
-		entry.InvokeStrategy = ""
-	}
+	_, _, _ = entry, result, primaryRegion
 }
 
 func findModelInfo(ctx context.Context, cfg ai.AIConfig, vaultRoot, provider, id string) (ai.ModelInfo, bool) {
@@ -1540,16 +1467,6 @@ func findModelInfoForRoute(ctx context.Context, cfg ai.AIConfig, vaultRoot strin
 	}
 	pools = append(pools, ai.LoadUserCatalog(vaultRoot))
 
-	if route.Plane != "" || route.Region != "" {
-		want := route
-		for _, pool := range pools {
-			for _, m := range pool {
-				if m.Route() == want {
-					return m, true
-				}
-			}
-		}
-	}
 	for _, pool := range pools {
 		for _, m := range pool {
 			if m.Provider == route.Provider && m.ID == route.ID {

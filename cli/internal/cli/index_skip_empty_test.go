@@ -21,13 +21,16 @@ import (
 // when AWS credentials aren't configured.
 func TestEmbedDocumentsSkipsEmptyDocuments(t *testing.T) {
 	ctx := context.Background()
-	const embedModel = "amazon.nova-2-multimodal-embeddings-v1:0"
-	embedder, err := ai.NewBedrockEmbedder(ctx, ai.BedrockConfig{Profile: "default", Region: "us-east-1"}, embedModel, 1024)
+	cfg := ai.DefaultAIConfig()
+	if !ai.CheckGeminiCredentials(ctx, cfg.Gemini) {
+		t.Skip("Gemini credentials not configured")
+	}
+	embedder, err := ai.NewGeminiEmbedder(ctx, cfg.Gemini, cfg.EmbeddingModel, cfg.Dimensions)
 	if err != nil {
-		t.Skipf("AWS credentials not configured: %v", err)
+		t.Skipf("Gemini embedder init: %v", err)
 	}
 	if !embedder.Available(ctx) {
-		t.Skip("Bedrock not reachable")
+		t.Skip("Gemini not reachable")
 	}
 
 	v := testutil.NewTestVault(t)
@@ -48,7 +51,6 @@ func TestEmbedDocumentsSkipsEmptyDocuments(t *testing.T) {
 	// A real note with embeddable content.
 	testutil.CreateAndIndex(t, v, "Real Note", "note", "This note has genuinely embeddable content.")
 
-	cfg := ai.AIConfig{Provider: "bedrock", EmbeddingModel: embedModel}
 	stats, err := embedDocumentsWithProvider(ctx, v, cfg, embedder, withEmbedProgress)
 	if err != nil {
 		t.Fatalf("embedDocumentsWithProvider returned error (empty notes must not fail the run): %v", err)
@@ -72,16 +74,19 @@ func TestEmbedDocumentsSkipsEmptyDocuments(t *testing.T) {
 // Real Bedrock per the No-Mock policy; skips without AWS credentials.
 func TestForceReembedCompletesWithEmptyDocuments(t *testing.T) {
 	ctx := context.Background()
-	const embedModel = "amazon.nova-2-multimodal-embeddings-v1:0"
-	embedder, err := ai.NewBedrockEmbedder(ctx, ai.BedrockConfig{Profile: "default", Region: "us-east-1"}, embedModel, 1024)
+	cfg := ai.DefaultAIConfig()
+	if !ai.CheckGeminiCredentials(ctx, cfg.Gemini) {
+		t.Skip("Gemini credentials not configured")
+	}
+	embedder, err := ai.NewGeminiEmbedder(ctx, cfg.Gemini, cfg.EmbeddingModel, cfg.Dimensions)
 	if err != nil {
-		t.Skipf("AWS credentials not configured: %v", err)
+		t.Skipf("Gemini embedder init: %v", err)
 	}
 	if !embedder.Available(ctx) {
-		t.Skip("Bedrock not reachable")
+		t.Skip("Gemini not reachable")
 	}
 	// forceReembedDocuments resolves the embedder from DefaultRegistry.
-	ai.DefaultRegistry.RegisterEmbedder("bedrock", embedder)
+	ai.DefaultRegistry.RegisterEmbedder("gemini", embedder)
 
 	v := testutil.NewTestVault(t)
 
@@ -96,7 +101,6 @@ func TestForceReembedCompletesWithEmptyDocuments(t *testing.T) {
 	}
 	real := testutil.CreateAndIndex(t, v, "Real Note", "note", "This note has genuinely embeddable content.")
 
-	cfg := ai.AIConfig{Provider: "bedrock", EmbeddingModel: embedModel}
 	if _, err := forceReembedDocuments(ctx, v, cfg); err != nil {
 		t.Fatalf("force-reembed must succeed when the only shortfall is a skipped empty note: %v", err)
 	}

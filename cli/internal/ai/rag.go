@@ -10,8 +10,8 @@ import (
 type RAGResult struct {
 	Answer  string   `json:"answer"`
 	Sources []string `json:"sources"`
-	// Token usage of the generation, when the provider reports it (Bedrock does;
-	// others leave these 0 and the caller estimates). Additive, omitempty.
+	// Token usage of the generation, when the provider reports it (0 otherwise
+	// and the caller estimates). Additive, omitempty.
 	InputTokens  int `json:"input_tokens,omitempty"`
 	OutputTokens int `json:"output_tokens,omitempty"`
 }
@@ -61,9 +61,9 @@ func RAGWithHistory(ctx context.Context, gen GenerationProvider, question string
 	}
 
 	genOpts := ragGenOpts(system, opts)
-	// Capture real token usage when the provider reports it (UsageGenerator —
-	// Bedrock), else fall back to the plain Generate (usage stays 0; the caller
-	// estimates from chars).
+	// Capture real token usage when the provider reports it (UsageGenerator),
+	// else fall back to the plain Generate (usage stays 0; the caller estimates
+	// from chars).
 	var answer string
 	var usage GenUsage
 	var err error
@@ -91,10 +91,8 @@ func RAGWithHistory(ctx context.Context, gen GenerationProvider, question string
 func ragGenOpts(system string, opts []GenOption) GenOpts {
 	return applyGenOptions(GenOpts{
 		// RAGGenMaxTokens (4096) so a fuller answer (backed by full-note
-		// parent-document context) isn't truncated mid-thought, and so a
-		// classic-plane always-reasoning model's reasoning overhead never
-		// eats the answer. A budget bounds runaway cost; it must never
-		// fail a working model.
+		// parent-document context) isn't truncated mid-thought. A budget bounds
+		// runaway cost; it must never fail a working model.
 		MaxTokens:    RAGGenMaxTokens,
 		Temperature:  Ptr(0.1),
 		SystemPrompt: system,
