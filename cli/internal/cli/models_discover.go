@@ -16,6 +16,7 @@ import (
 
 var (
 	discoverRefresh  bool
+	discoverProvider string
 	discoverAdd      []string
 	discoverValidate bool
 	discoverYes      bool
@@ -54,11 +55,13 @@ passes. --validate probes the added ids immediately (cost-gated like
 
 func init() {
 	modelsDiscoverCmd.Flags().BoolVar(&discoverRefresh, "refresh", false, "Drop the cached listings and perform a live discovery walk now")
+	modelsDiscoverCmd.Flags().StringVar(&discoverProvider, "provider", "", "Filter discovered models by provider: gemini, bedrock, openrouter, ollama")
 	modelsDiscoverCmd.Flags().StringSliceVar(&discoverAdd, "add", nil, "Persist a discovered model id into the user catalog with its routing (repeatable; qualify as provider|id when two providers list the same id)")
 	modelsDiscoverCmd.Flags().BoolVar(&discoverValidate, "validate", false, "Probe the ids named by --add immediately (cost-gated like models verify)")
 	modelsDiscoverCmd.Flags().BoolVar(&discoverYes, "yes", false, "Skip the interactive probe-cost confirmation")
 	modelsDiscoverCmd.Flags().StringVar(&discoverScope, "scope", "vault", "Catalog scope for --add and --validate results: vault or global")
 	modelsDiscoverCmd.Flags().Float64Var(&discoverCostCap, "cost-cap", 0.50, "Abort --validate if the estimated probe cost exceeds this many USD")
+	_ = modelsDiscoverCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsDiscoverCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 	modelsCmd.AddCommand(modelsDiscoverCmd)
 }
@@ -99,13 +102,17 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 	ctx := context.Background()
 
 	if discoverRefresh {
-		removed, invErr := ai.InvalidateDiscoveryCache(v.Config.AI.Bedrock)
+		removed, invErr := ai.InvalidateDiscoveryCacheForConfig(v.Config.AI)
 		if invErr != nil {
 			return fmt.Errorf("invalidate discovery cache: %w", invErr)
 		}
 		if humanMode {
 			fmt.Printf("Refreshing: dropped %d cached listing(s); walking the vendor planes live...\n", len(removed))
 		}
+	}
+
+	if discoverProvider == "gemini" && !ai.CheckGeminiCredentials(ctx, v.Config.AI.Gemini) {
+		fmt.Fprintln(os.Stderr, "warning: gemini discovery requires credentials: set GEMINI_API_KEY, run `2nb config set-key gemini`, or configure Vertex AI with `2nb config set ai.gemini.project <project-id>`")
 	}
 
 	// Always the CACHED read-through: a fresh cache short-circuits, a cold or
@@ -123,9 +130,19 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	pool := merged.Unverified
+	fullPool := merged.Unverified
+	pool := fullPool
+	if discoverProvider != "" {
+		filtered := make([]ai.ModelInfo, 0, len(fullPool))
+		for _, m := range fullPool {
+			if m.Provider == discoverProvider {
+				filtered = append(filtered, m)
+			}
+		}
+		pool = filtered
+	}
 
-	sources := ai.DiscoveryCacheAges(v.Config.AI.Bedrock)
+	sources := ai.DiscoveryCacheAgesForConfig(v.Config.AI)
 	seen, seenErr := ai.LoadDiscoverySeen(v.Config.AI.Bedrock)
 	if seenErr != nil {
 		// The baseline is a convenience; a read failure degrades to first-run
@@ -134,7 +151,10 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 		seen = nil
 	}
 	failed := ai.FailedDiscoveryProviders(merged.Warnings)
-	diff := ai.DiffAgainstSeen(pool, merged.Verified, seen, failed)
+	// Always diff and update the shared baseline against the full pool so
+	// --provider filtering never reports other providers' models as GONE or
+	// strips them from the saved baseline.
+	diff := ai.DiffAgainstSeen(fullPool, merged.Verified, seen, failed)
 
 	// Persist the baseline only after a successful listing. The gate keys on
 	// DISCOVERY-SOURCE failures (the classified `failed` set), never on
@@ -144,19 +164,39 @@ func runModelsDiscover(cmd *cobra.Command, args []string) error {
 	// update the baseline (sticky GONE badges, first-run seeding never
 	// happening). A failed source's keys still ride forward through
 	// NextSeenKeys whenever the save proceeds.
-	baselineSaved := discoverBaselineSavable(diff.FirstRun, pool, failed)
+	baselineSaved := discoverBaselineSavable(diff.FirstRun, fullPool, failed)
 	if baselineSaved {
-		if saveErr := ai.SaveDiscoverySeen(v.Config.AI.Bedrock, ai.NextSeenKeys(pool, seen, failed)); saveErr != nil {
+		if saveErr := ai.SaveDiscoverySeen(v.Config.AI.Bedrock, ai.NextSeenKeys(fullPool, seen, failed)); saveErr != nil {
 			fmt.Fprintf(os.Stderr, "warning: save discovery baseline: %v\n", saveErr)
 			baselineSaved = false
 		}
 	}
 
+	reportNew := diff.New
+	reportGone := diff.Gone
+	if discoverProvider != "" {
+		filteredNew := make([]ai.ModelInfo, 0, len(diff.New))
+		for _, m := range diff.New {
+			if m.Provider == discoverProvider {
+				filteredNew = append(filteredNew, m)
+			}
+		}
+		reportNew = filteredNew
+		prefix := discoverProvider + "|"
+		filteredGone := make([]string, 0, len(diff.Gone))
+		for _, k := range diff.Gone {
+			if strings.HasPrefix(k, prefix) {
+				filteredGone = append(filteredGone, k)
+			}
+		}
+		reportGone = filteredGone
+	}
+
 	report := discoverReport{
 		Sources:   sources,
 		Models:    pool,
-		New:       diff.New,
-		Gone:      diff.Gone,
+		New:       reportNew,
+		Gone:      reportGone,
 		FirstRun:  diff.FirstRun,
 		Refreshed: discoverRefresh,
 		Warnings:  merged.Warnings,
@@ -442,9 +482,13 @@ func printDiscoverListing(report discoverReport, baselineSaved bool) {
 	} else {
 		fmt.Printf("Discovered models not yet in your catalog (%d):\n", len(report.Models))
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-		fmt.Fprintln(w, "PROVIDER\tTYPE\tMODEL\tROUTE")
+		fmt.Fprintln(w, "PROVIDER\tTYPE\tMODEL\tRELEASED\tROUTE")
 		for _, m := range report.Models {
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", m.Provider, m.Type, m.ID, discoverRouteLabel(m))
+			rel := m.ReleaseDate
+			if rel == "" {
+				rel = "-"
+			}
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", m.Provider, m.Type, m.ID, rel, discoverRouteLabel(m))
 		}
 		w.Flush()
 	}
@@ -463,7 +507,9 @@ func printDiscoverListing(report discoverReport, baselineSaved bool) {
 			for _, m := range report.New {
 				fmt.Printf("  %s  (%s, %s)\n", m.ID, m.Provider, discoverRouteLabel(m))
 			}
-			fmt.Println("  add one durably (persists routing so it probes on the right plane):")
+			fmt.Println("  switch to one in one step (adds routing and probes live):")
+			fmt.Println("    2nb models use <id> --test")
+			fmt.Println("  or add without switching:")
 			fmt.Println("    2nb models discover --add <id> --validate")
 		}
 		if len(report.Gone) > 0 {

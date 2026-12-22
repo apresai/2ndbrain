@@ -78,6 +78,11 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("invalid provider %q (use: gemini, bedrock, openrouter, ollama, llama-local)", provider)
 	}
 	cfg.Provider = provider
+	// Clear per-slot overrides so switching the unified provider never leaves
+	// an orphaned slot pointing at a previous provider.
+	cfg.EmbeddingProvider = ""
+	cfg.GenerationProvider = ""
+	cfg.Rerank.Provider = ""
 	// Enable the chosen provider: the opt-in providers ship disabled, so
 	// selecting one here makes its models visible in selection UIs.
 	switch provider {
@@ -138,23 +143,31 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 			embedID, genID, dims = defEmbed, defGen, defDims
 			fmt.Printf("\n  Embedding:  %s (%dd)\n", embedID, dims)
 			fmt.Printf("  Generation: %s\n", genID)
-
-			if provider == "ollama" {
-				ollamaPullIfNeeded(scanner, embedID)
-				ollamaPullIfNeeded(scanner, genID)
-			}
 		}
 	}
 
-	// Custom mode or flag overrides.
+	// Custom mode or flag overrides. For Gemini, include live/cached discovered
+	// models so new elemental releases (like gemini-helium / gemini-4-neon) are selectable.
+	candidateModels := verifiedModels
+	if provider == "gemini" && (setupEmbeddingModel == "" || setupGenerationModel == "") {
+		if merged, derr := ai.BuildModelList(ctx, ai.MergedListOptions{
+			Config:         cfg,
+			VaultRoot:      v.Root,
+			Discover:       true,
+			DiscoverCached: true,
+		}); derr == nil {
+			candidateModels = append([]ai.ModelInfo{}, merged.Verified...)
+			candidateModels = append(candidateModels, merged.Unverified...)
+		}
+	}
 	if embedID == "" {
 		if setupEmbeddingModel != "" {
 			embedID = setupEmbeddingModel
-			m, _ := lookupModelInfo(verifiedModels, provider, embedID)
+			m, _ := lookupModelInfo(candidateModels, provider, embedID)
 			dims = m.Dimensions
 			fmt.Printf("\nEmbedding model: %s\n", embedID)
 		} else {
-			embedID, dims = pickModel(scanner, verifiedModels, provider, "embedding")
+			embedID, dims = pickModel(scanner, candidateModels, provider, "embedding")
 		}
 	}
 	if genID == "" {
@@ -162,7 +175,7 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 			genID = setupGenerationModel
 			fmt.Printf("Generation model: %s\n", genID)
 		} else {
-			genID, _ = pickModel(scanner, verifiedModels, provider, "generation")
+			genID, _ = pickModel(scanner, candidateModels, provider, "generation")
 		}
 	}
 
@@ -260,6 +273,7 @@ func setupGemini(ctx context.Context, scanner *bufio.Scanner, cfg *ai.AIConfig) 
 		fmt.Println("  Found GEMINI_API_KEY.")
 		if promptYN(scanner, "Use GEMINI_API_KEY?", true) {
 			cfg.Gemini.UseVertexAI = false
+			cfg.Gemini.Project = ""
 			return nil
 		}
 	}

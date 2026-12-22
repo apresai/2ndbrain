@@ -156,7 +156,7 @@ func init() {
 	modelsListCmd.Flags().BoolVar(&modelsDiscover, "discover", false, "Include vendor-discovered models, served from the 24h discovery cache")
 	modelsListCmd.Flags().BoolVar(&modelsRefresh, "refresh", false, "With --discover, re-walk the vendor APIs instead of using the cache")
 	modelsListCmd.Flags().BoolVar(&modelsCheckStatus, "status", false, "Probe provider reachability and credentials")
-	modelsListCmd.Flags().StringVar(&modelsProvider, "provider", "", "Filter by provider: bedrock, openrouter, ollama, llama-local")
+	modelsListCmd.Flags().StringVar(&modelsProvider, "provider", "", "Filter by provider: gemini, bedrock, openrouter, ollama, llama-local")
 	modelsListCmd.Flags().BoolVar(&modelsPromote, "promote", false, "Test unverified discovered models and add those that pass (requires --discover)")
 	modelsListCmd.Flags().StringVar(&modelsPromoteScope, "scope", "vault", "Catalog scope for --promote: vault or global")
 	modelsListCmd.Flags().BoolVar(&modelsEnabledOnly, "enabled-only", false, "Exclude models explicitly disabled by the user (use for GUI dropdowns)")
@@ -167,7 +167,7 @@ func init() {
 	_ = modelsListCmd.RegisterFlagCompletionFunc("type", completeModelTypes)
 	_ = modelsListCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsTestCmd.Flags().StringVar(&testProvider, "provider", "", "Provider: bedrock, openrouter, ollama, llama-local (auto-detected if omitted)")
+	modelsTestCmd.Flags().StringVar(&testProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (auto-detected if omitted)")
 	modelsTestCmd.Flags().StringVar(&testModelType, "type", "", "Model type: embedding or generation (auto-detected if omitted)")
 	modelsTestCmd.Flags().BoolVar(&testSave, "save", false, "Save the probe result to the user catalog, pass or fail (a pass sets tier=user_verified; a failure records the classified test error)")
 	modelsTestCmd.Flags().StringVar(&testSaveScope, "scope", "vault", "Catalog scope when --save is set: vault or global")
@@ -175,7 +175,7 @@ func init() {
 	_ = modelsTestCmd.RegisterFlagCompletionFunc("type", completeModelTypes)
 	_ = modelsTestCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsAddCmd.Flags().StringVar(&addProvider, "provider", "", "Provider: bedrock, openrouter, ollama, llama-local (required)")
+	modelsAddCmd.Flags().StringVar(&addProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
 	modelsAddCmd.Flags().StringVar(&addType, "type", "", "Type: embedding or generation (required)")
 	modelsAddCmd.Flags().StringVar(&addName, "name", "", "Human-readable name")
 	modelsAddCmd.Flags().IntVar(&addDimensions, "dimensions", 0, "Embedding dimensions (embedding models only)")
@@ -192,27 +192,27 @@ func init() {
 	_ = modelsAddCmd.RegisterFlagCompletionFunc("type", completeModelTypes)
 	_ = modelsAddCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsRemoveCmd.Flags().StringVar(&removeProvider, "provider", "", "Provider: bedrock, openrouter, ollama, llama-local (required)")
+	modelsRemoveCmd.Flags().StringVar(&removeProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
 	modelsRemoveCmd.Flags().StringVar(&removeScope, "scope", "vault", "Scope: vault or global")
 	_ = modelsRemoveCmd.MarkFlagRequired("provider")
 	_ = modelsRemoveCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsRemoveCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsEnableCmd.Flags().StringVar(&enableProvider, "provider", "", "Provider: bedrock, openrouter, ollama, llama-local (required)")
+	modelsEnableCmd.Flags().StringVar(&enableProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
 	modelsEnableCmd.Flags().StringVar(&enableScope, "scope", "vault", "Scope: vault or global")
 	modelsEnableCmd.Flags().StringVar(&enableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. anthropic, amazon, google). Omits <model-id>.")
 	_ = modelsEnableCmd.MarkFlagRequired("provider")
 	_ = modelsEnableCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsEnableCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsDisableCmd.Flags().StringVar(&disableProvider, "provider", "", "Provider: bedrock, openrouter, ollama, llama-local (required)")
+	modelsDisableCmd.Flags().StringVar(&disableProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
 	modelsDisableCmd.Flags().StringVar(&disableScope, "scope", "vault", "Scope: vault or global")
 	modelsDisableCmd.Flags().StringVar(&disableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. anthropic, amazon, google). Omits <model-id>.")
 	_ = modelsDisableCmd.MarkFlagRequired("provider")
 	_ = modelsDisableCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsDisableCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
-	modelsEnableStateCmd.Flags().StringVar(&enableStateProvider, "provider", "", "Provider: bedrock, openrouter, ollama, llama-local (required)")
+	modelsEnableStateCmd.Flags().StringVar(&enableStateProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (required)")
 	modelsEnableStateCmd.Flags().StringVar(&enableStateScope, "scope", "vault", "Scope: vault or global")
 	modelsEnableStateCmd.Flags().StringVar(&enableStateValue, "state", "", "State: default, enabled, disabled (required)")
 	_ = modelsEnableStateCmd.MarkFlagRequired("provider")
@@ -1666,7 +1666,7 @@ func discoveryAgeNote(cfg ai.AIConfig, refreshed bool) string {
 	if refreshed {
 		return "discovery: walked the vendor APIs live and re-warmed the cache"
 	}
-	ages := ai.DiscoveryCacheAges(cfg.Bedrock)
+	ages := ai.DiscoveryCacheAgesForConfig(cfg)
 	var oldest time.Duration
 	var found, stale bool
 	for _, a := range ages {

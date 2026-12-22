@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -512,5 +513,41 @@ func TestConfigSetPerSlotProviders_ComboAndReset(t *testing.T) {
 	// Unknown provider rejected on slot key.
 	if _, err := runCLIArgs(t, root, "config", "set", "ai.embedding_provider", "not-a-provider"); err == nil {
 		t.Error("expected error for unknown provider on ai.embedding_provider")
+	}
+}
+
+func TestConfigSet_MultiKeyAtomic(t *testing.T) {
+	_, root := newContractVault(t)
+
+	out, err := runCLIArgs(t, root, "config", "set",
+		"ai.provider=gemini",
+		"ai.generation_model=gemini-4-neon",
+		"ai.reasoning_effort=xhigh",
+		"--json", "--porcelain",
+	)
+	if err != nil {
+		t.Fatalf("multi-key config set failed: %v (out=%s)", err, out)
+	}
+	var rows []ConfigSetResult
+	if err := json.Unmarshal(out, &rows); err != nil {
+		t.Fatalf("unmarshal multi-key result: %v (raw=%s)", err, out)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("got %d rows, want 3: %+v", len(rows), rows)
+	}
+
+	// Failing second key must abort atomically without modifying the first key.
+	if _, err := runCLIArgs(t, root, "config", "set",
+		"ai.generation_model=gemini-4-carbon",
+		"ai.reasoning_effort=invalid-effort",
+	); err == nil {
+		t.Fatal("expected error for invalid second key")
+	}
+	gotModel, err := runCLIArgs(t, root, "config", "get", "ai.generation_model", "--porcelain")
+	if err != nil {
+		t.Fatalf("config get ai.generation_model: %v", err)
+	}
+	if strings.TrimSpace(string(gotModel)) != "gemini-4-neon" {
+		t.Fatalf("partial write leaked: ai.generation_model = %q, want gemini-4-neon", strings.TrimSpace(string(gotModel)))
 	}
 }

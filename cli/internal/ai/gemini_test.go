@@ -203,13 +203,13 @@ func TestGemini_ProviderBasics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListModels: %v", err)
 	}
-	if len(models) != 5 {
-		t.Errorf("expected 5 Gemini models (2 embedding + 3 Gemini 4 generation), got %d", len(models))
+	if len(models) != 7 {
+		t.Errorf("expected 7 Gemini models (2 embedding + 5 Gemini 4 generation), got %d", len(models))
 	}
 
 	// Verify current embedding and Gemini 4 generation models are present,
 	// and legacy 2.5 / 3.x models are absent.
-	var foundEmbed2, foundEmbed001, foundHydrogen, foundArgon, foundCarbon bool
+	var foundEmbed2, foundEmbed001, foundHydrogen, foundHelium, foundNeon, foundArgon, foundCarbon bool
 	for _, m := range models {
 		switch {
 		case m.ID == "gemini-embedding-2" && m.Type == "embedding":
@@ -218,6 +218,10 @@ func TestGemini_ProviderBasics(t *testing.T) {
 			foundEmbed001 = true
 		case m.ID == "gemini-4-hydrogen" && m.Type == "generation":
 			foundHydrogen = true
+		case m.ID == "gemini-helium" && m.Type == "generation":
+			foundHelium = true
+		case m.ID == "gemini-4-neon" && m.Type == "generation":
+			foundNeon = true
 		case m.ID == "gemini-4-argon" && m.Type == "generation":
 			foundArgon = true
 		case m.ID == "gemini-4-carbon" && m.Type == "generation":
@@ -235,6 +239,12 @@ func TestGemini_ProviderBasics(t *testing.T) {
 	}
 	if !foundHydrogen {
 		t.Error("gemini-4-hydrogen not found in Gemini models list")
+	}
+	if !foundHelium {
+		t.Error("gemini-helium not found in Gemini models list")
+	}
+	if !foundNeon {
+		t.Error("gemini-4-neon not found in Gemini models list")
 	}
 	if !foundArgon {
 		t.Error("gemini-4-argon not found in Gemini models list")
@@ -262,7 +272,15 @@ func TestGemini_ThinkingConfigMapping(t *testing.T) {
 		{"gemini-4-hydrogen", "medium", genai.ThinkingLevelMedium, nil},
 		{"gemini-4-hydrogen", "high", genai.ThinkingLevelHigh, nil},
 		{"gemini-4-hydrogen", "xhigh", geminiThinkingLevelXHigh, nil},
+		{"gemini-helium", "minimal", genai.ThinkingLevelMinimal, nil},
+		{"gemini-helium", "none", genai.ThinkingLevelMinimal, nil},
+		{"gemini-helium", "xhigh", geminiThinkingLevelXHigh, nil},
+		{"gemini-4-helium", "minimal", genai.ThinkingLevelMinimal, nil},
+		{"gemini-4-helium", "xhigh", geminiThinkingLevelXHigh, nil},
+		{"gemini-4-neon", "none", genai.ThinkingLevelLow, nil},
+		{"gemini-4-neon", "xhigh", geminiThinkingLevelXHigh, nil},
 		{"gemini-4-argon", "medium", genai.ThinkingLevelMedium, nil},
+		{"gemini-4-argon", "xhigh", genai.ThinkingLevelHigh, nil},
 		{"gemini-4-carbon", "high", genai.ThinkingLevelHigh, nil},
 		{"gemini-4-carbon", "xhigh", genai.ThinkingLevelHigh, nil},
 		{"gemini-3.5-flash-lite", "none", genai.ThinkingLevelMinimal, nil},
@@ -291,7 +309,7 @@ func TestGemini_ThinkingConfigMapping(t *testing.T) {
 // omit Temperature on Gemini 4 models, floor MaxOutputTokens at 32768 while
 // preserving larger caller budgets, and attach Vertex AI attribution labels.
 func TestGemini_BuildGenerateConfig(t *testing.T) {
-	for _, modelID := range []string{"gemini-4-hydrogen", "gemini-4-argon", "gemini-4-carbon"} {
+	for _, modelID := range []string{"gemini-4-hydrogen", "gemini-helium", "gemini-4-helium", "gemini-4-neon", "gemini-4-argon", "gemini-4-carbon"} {
 		t.Run(modelID+"/floor_and_omit_temp", func(t *testing.T) {
 			cfg := buildGeminiGenerateConfig(modelID, false, "", GenOpts{
 				Temperature: Ptr(0.1),

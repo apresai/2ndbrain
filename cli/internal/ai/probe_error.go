@@ -426,7 +426,7 @@ func RemediationFor(code TestErrorCode, provider, strategy string) string {
 		return "The request was rate-limited, so the model very likely works. Retry in a minute, or lower ai.embed_concurrency if this happened during indexing."
 	case TestErrNotFound:
 		if provider == "gemini" {
-			return "The Gemini model ID was not found. Note that text-embedding-004 and legacy gemini-2.5-* / gemini-3.x models are retired or superseded; use gemini-embedding-2 (or gemini-embedding-001) for embeddings and gemini-4-hydrogen (or gemini-4-argon / gemini-4-carbon) for generation."
+			return "The Gemini model ID was not found. Use gemini-embedding-2 (or gemini-embedding-001) for embeddings and gemini-4-hydrogen, gemini-helium, gemini-4-neon, or gemini-4-carbon for generation. Run `2nb models discover --provider gemini` to list all models available to your credentials."
 		}
 		if provider == "bedrock" {
 			return "The model ID wasn't found in this region. Check ai.bedrock.region, or use the region-prefixed inference-profile ID (us., eu., global.)."

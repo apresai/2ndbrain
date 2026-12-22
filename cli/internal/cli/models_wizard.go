@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/apresai/2ndbrain/internal/ai"
+	"github.com/apresai/2ndbrain/internal/llama"
 	"github.com/apresai/2ndbrain/internal/vault"
 	"github.com/spf13/cobra"
 )
@@ -138,7 +139,7 @@ func runModelsWizard(cmd *cobra.Command, args []string) error {
 	})
 
 	if len(candidates) == 0 {
-		return fmt.Errorf("no reachable models to set up. Connect a provider first: run `2nb ai setup` (AWS Bedrock by default), or enable a local/opt-in provider, e.g. `2nb config set ai.ollama.disabled false` after installing Ollama")
+		return fmt.Errorf("no reachable models to set up. Connect a provider first: run `2nb ai setup` (Google Gemini by default), or enable a local provider, e.g. `2nb config set ai.llama.disabled false`")
 	}
 
 	// Step 3: pick models. Easy-mode pre-selects the recommended embedding
@@ -365,7 +366,8 @@ func probeProviderStatus(ctx context.Context, cfg ai.AIConfig) []providerStatus 
 	// live API health. Live reachability is exercised by the test step.
 	out := []providerStatus{
 		{Name: "gemini", Available: ai.CheckGeminiCredentials(ctx, cfg.Gemini)},
-		// Bedrock has no API key — readiness is whether AWS credentials actually
+		{Name: "llama-local", Available: llama.LocateEngine(cfg.Llama.EnginePath) != ""},
+		// Bedrock has no API key: readiness is whether AWS credentials actually
 		// resolve, not HasAPIKey("bedrock") (which always returns true).
 		{Name: "bedrock", Available: ai.CheckBedrockCredentials(ctx, cfg.Bedrock)},
 		{Name: "openrouter", Available: ai.HasAPIKey("openrouter")},
@@ -406,6 +408,16 @@ func filterForWizard(models []ai.ModelInfo, provider string, status []providerSt
 	return out
 }
 
+func isConfiguredSlotModel(m ai.ModelInfo, cfg ai.AIConfig) bool {
+	switch m.Type {
+	case "embedding":
+		return m.ID == cfg.EmbeddingModel && m.Provider == cfg.EffectiveEmbeddingProvider()
+	case "generation":
+		return m.ID == cfg.GenerationModel && m.Provider == cfg.EffectiveGenerationProvider()
+	}
+	return false
+}
+
 func betterEasyPick(currIdx int, cand ai.ModelInfo, candidates []ai.ModelInfo, cfg ai.AIConfig) bool {
 	if currIdx == -1 {
 		return true
@@ -419,8 +431,18 @@ func betterEasyPick(currIdx int, cand ai.ModelInfo, candidates []ai.ModelInfo, c
 	if !candPref && currPref {
 		return false
 	}
-	if cand.Provider == curr.Provider && cand.Recommended && !curr.Recommended {
-		return true
+	if cand.Provider == curr.Provider {
+		candCfg := isConfiguredSlotModel(cand, cfg)
+		currCfg := isConfiguredSlotModel(curr, cfg)
+		if candCfg && !currCfg {
+			return true
+		}
+		if !candCfg && currCfg {
+			return false
+		}
+		if cand.Recommended && !curr.Recommended {
+			return true
+		}
 	}
 	return false
 }

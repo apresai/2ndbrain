@@ -2926,29 +2926,33 @@ final class AppState {
                 try await storeKeychainSecret(account: "openrouter", secret: openrouterKey)
             }
 
-            // Write config values sequentially
-            _ = try await runCLI(["config", "set", "ai.provider", provider], cwd: cwd)
-            _ = try await runCLI(["config", "set", "ai.embedding_model", embedModel], cwd: cwd)
-            _ = try await runCLI(["config", "set", "ai.generation_model", genModel], cwd: cwd)
-            _ = try await runCLI(["config", "set", "ai.dimensions", String(dims)], cwd: cwd)
+            // Write config values atomically in one CLI call.
+            var pairs: [String] = [
+                "ai.provider=\(provider)",
+                "ai.embedding_model=\(embedModel)",
+                "ai.generation_model=\(genModel)",
+                "ai.dimensions=\(dims)",
+            ]
 
             if provider == "gemini" || provider == "google" {
                 if !geminiProject.isEmpty {
-                    _ = try await runCLI(["config", "set", "ai.gemini.project", geminiProject], cwd: cwd)
+                    pairs.append("ai.gemini.project=\(geminiProject)")
                 }
                 if !geminiLocation.isEmpty {
-                    _ = try await runCLI(["config", "set", "ai.gemini.location", geminiLocation], cwd: cwd)
+                    pairs.append("ai.gemini.location=\(geminiLocation)")
                 }
             }
 
             if provider == "bedrock" {
                 if !bedrockProfile.isEmpty {
-                    _ = try await runCLI(["config", "set", "ai.bedrock.profile", bedrockProfile], cwd: cwd)
+                    pairs.append("ai.bedrock.profile=\(bedrockProfile)")
                 }
                 if !bedrockRegion.isEmpty {
-                    _ = try await runCLI(["config", "set", "ai.bedrock.region", bedrockRegion], cwd: cwd)
+                    pairs.append("ai.bedrock.region=\(bedrockRegion)")
                 }
             }
+
+            _ = try await runCLI(["config", "set"] + pairs + ["--porcelain"], cwd: cwd)
         }
     }
 
@@ -3372,6 +3376,32 @@ final class AppState {
         return try await runCLI(["config", "show", "--json", "--porcelain"], cwd: vault.rootURL)
     }
 
+    /// Reads the AI settings needed by SettingsAIView in one CLI call.
+    func fetchVaultConfigSnapshot() async throws -> VaultConfigSnapshot {
+        let data = try await fetchConfigShow()
+        return try JSONDecoder().decode(VaultConfigSnapshot.self, from: data)
+    }
+
+    /// Queries builtin + discovered Gemini models (`2nb models list --provider gemini --discover`).
+    func discoverGeminiModels(refresh: Bool) async throws -> [DiscoveredGeminiModel] {
+        guard let vault else { return [] }
+        var args = ["models", "list", "--provider", "gemini", "--discover"]
+        if refresh {
+            args.append("--refresh")
+        }
+        args.append(contentsOf: ["--json", "--porcelain"])
+        let data = try await runCLI(args, cwd: vault.rootURL)
+        let payload = try JSONDecoder().decode(GeminiModelListResponse.self, from: data)
+        var seen = Set<String>()
+        var combined: [DiscoveredGeminiModel] = []
+        for m in payload.verified + (payload.unverified ?? []) {
+            if seen.insert(m.id).inserted {
+                combined.append(m)
+            }
+        }
+        return combined
+    }
+
     func setGenerationSlot(provider: String, modelID: String) async throws {
         guard let vault else { throw CLIError.noVault }
         if isIndexing { throw CLIError.indexRebuildInProgress }
@@ -3382,16 +3412,10 @@ final class AppState {
             startSummary: "Set generation slot to \(modelID) (\(provider))",
             metadata: ["type": "generation", "model": modelID, "provider": provider]
         ) {
-            let embedProvData = try? await runCLI(["config", "get", "ai.embedding_provider"], cwd: vault.rootURL)
-            let currentEmbedProvider = embedProvData.flatMap {
-                String(data: $0, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            } ?? ""
-
-            _ = try await runCLI(["config", "set", "ai.generation_provider", provider], cwd: vault.rootURL)
-            _ = try await runCLI(["config", "set", "ai.generation_model", modelID], cwd: vault.rootURL)
-            if currentEmbedProvider == provider {
-                _ = try await runCLI(["config", "set", "ai.provider", provider], cwd: vault.rootURL)
-            }
+            _ = try await runCLI(
+                ["models", "use", modelID, "--provider", provider, "--type", "generation", "--porcelain"],
+                cwd: vault.rootURL
+            )
             await refreshAIStatus()
         }
     }
@@ -3411,19 +3435,12 @@ final class AppState {
             startSummary: "Set embedding slot to \(modelID) (\(provider))",
             metadata: meta
         ) {
-            let genProvData = try? await runCLI(["config", "get", "ai.generation_provider"], cwd: vault.rootURL)
-            let currentGenProvider = genProvData.flatMap {
-                String(data: $0, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            } ?? ""
-
-            _ = try await runCLI(["config", "set", "ai.embedding_provider", provider], cwd: vault.rootURL)
-            _ = try await runCLI(["config", "set", "ai.embedding_model", modelID], cwd: vault.rootURL)
+            var args = ["models", "use", modelID, "--provider", provider, "--type", "embedding"]
             if let dimensions, dimensions > 0 {
-                _ = try await runCLI(["config", "set", "ai.dimensions", String(dimensions)], cwd: vault.rootURL)
+                args.append(contentsOf: ["--dimensions", String(dimensions)])
             }
-            if currentGenProvider == provider {
-                _ = try await runCLI(["config", "set", "ai.provider", provider], cwd: vault.rootURL)
-            }
+            args.append("--porcelain")
+            _ = try await runCLI(args, cwd: vault.rootURL)
             await refreshAIStatus()
         }
     }
@@ -5465,5 +5482,61 @@ struct EngineStatus: Codable, Sendable, Equatable {
             return Int32(pid)
         }
         return nil
+    }
+}
+
+/// Decodes a single Gemini model entry from `2nb models list --provider gemini --discover --json`.
+struct DiscoveredGeminiModel: Identifiable, Equatable, Decodable, Sendable {
+    let id: String
+    let name: String
+    let provider: String
+    let type: String
+    let contextLength: Int?
+    let releaseDate: String?
+    let tier: String?
+    let recommended: Bool?
+    let notes: String?
+    let priceIn: Double?
+    let priceOut: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, provider, type, tier, recommended, notes
+        case contextLength = "context_length"
+        case releaseDate = "release_date"
+        case priceIn = "price_input_per_million"
+        case priceOut = "price_output_per_million"
+    }
+}
+
+struct GeminiModelListResponse: Decodable, Sendable {
+    let verified: [DiscoveredGeminiModel]
+    let unverified: [DiscoveredGeminiModel]?
+    let warnings: [String]?
+}
+
+/// Minimal subset of `2nb config show --json` so SettingsAIView reloads in one CLI call.
+struct VaultConfigSnapshot: Decodable, Sendable {
+    let config: Body
+
+    struct Body: Decodable, Sendable {
+        let ai: AI
+    }
+
+    struct AI: Decodable, Sendable {
+        let dimensions: Int?
+        let taskPreset: String?
+        let reasoningEffort: String?
+        let gemini: Gemini?
+
+        enum CodingKeys: String, CodingKey {
+            case dimensions, gemini
+            case taskPreset = "task_preset"
+            case reasoningEffort = "reasoning_effort"
+        }
+    }
+
+    struct Gemini: Decodable, Sendable {
+        let project: String?
+        let location: String?
     }
 }

@@ -380,7 +380,7 @@ func runAIStatus(cmd *cobra.Command, args []string) error {
 
 	// Suggest local alternative for paid providers
 	if embedProvider != "ollama" && embedProvider != "llama-local" && ai.HasKnownPricing(embedModel) && !ai.IsExplicitlyFree(embedModel) {
-		fmt.Fprintf(os.Stderr, "\nTip: run `2nb ai setup` for free local AI with Ollama\n")
+		fmt.Fprintf(os.Stderr, "\nTip: run `2nb ai setup` for free on-device AI with Local Gemma (llama-local)\n")
 	}
 
 	return nil

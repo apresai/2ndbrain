@@ -662,10 +662,11 @@ func usesClassicRegionFanOut(m ModelInfo, vaultRoot string) bool {
 func InferProvider(modelID string) string {
 	if strings.HasPrefix(modelID, "gemini-") ||
 		strings.HasPrefix(modelID, "gemini/") ||
-		strings.HasPrefix(modelID, "google.") {
+		strings.HasPrefix(modelID, "gemma-4-") {
 		return "gemini"
 	}
-	// Bedrock: starts with region prefix or amazon/anthropic/meta namespace
+	// Bedrock: starts with region prefix or vendor namespace (including google.*
+	// such as google.gemma-3-27b-it; the Gemini API never uses a google. prefix).
 	if strings.HasPrefix(modelID, "us.") ||
 		strings.HasPrefix(modelID, "eu.") ||
 		strings.HasPrefix(modelID, "ap.") ||
@@ -676,7 +677,8 @@ func InferProvider(modelID string) string {
 		strings.HasPrefix(modelID, "xai.") ||
 		strings.HasPrefix(modelID, "meta.") ||
 		strings.HasPrefix(modelID, "mistral.") ||
-		strings.HasPrefix(modelID, "cohere.") {
+		strings.HasPrefix(modelID, "cohere.") ||
+		strings.HasPrefix(modelID, "google.") {
 		return "bedrock"
 	}
 	// llama-local: local Gemma models and local cross-encoder models

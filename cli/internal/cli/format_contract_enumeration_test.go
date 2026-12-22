@@ -97,6 +97,7 @@ var formatContractArgv = map[string][]string{
 	"2nb models policy set":           {"models", "policy", "set", "--provider", "bedrock", "--enable-only", "amazon"},
 	"2nb models policy show":          {"models", "policy", "show"},
 	"2nb models remove":               {"models", "remove", "fixture.model", "--provider", "bedrock"},
+	"2nb models use":                  {"models", "use", "gemini-4-hydrogen"},
 	"2nb move":                        {"move", "movable.md", "moved.md", "--dry-run"},
 	"2nb obsidian migrate-properties": {"obsidian", "migrate-properties"},
 	"2nb obsidian register-types":     {"obsidian", "register-types"},

@@ -259,11 +259,15 @@ func applyStatusChecks(ctx context.Context, catalog []ModelInfo, cfg AIConfig) {
 	defer cancel()
 
 	var (
-		bedrockOK, orOK, ollamaOK bool
-		wg                        sync.WaitGroup
+		geminiOK, bedrockOK, orOK, ollamaOK bool
+		wg                                  sync.WaitGroup
 	)
 
-	wg.Add(3)
+	wg.Add(4)
+	go func() {
+		defer wg.Done()
+		geminiOK = CheckGeminiCredentials(ctx, cfg.Gemini)
+	}()
 	go func() {
 		defer wg.Done()
 		bedrockOK = CheckBedrockCredentials(ctx, cfg.Bedrock)
@@ -283,6 +287,7 @@ func applyStatusChecks(ctx context.Context, catalog []ModelInfo, cfg AIConfig) {
 	wg.Wait()
 
 	providerCreds := map[string]*bool{
+		"gemini":     &geminiOK,
 		"bedrock":    &bedrockOK,
 		"openrouter": &orOK,
 		"ollama":     &ollamaOK,
@@ -335,6 +340,34 @@ func discoverVendorModels(ctx context.Context, cfg AIConfig, useCache, includeDi
 		warnings = append(warnings, msg)
 		mu.Unlock()
 	}
+
+	// Gemini vendor discovery: lists all GenAI-capable generation and embedding
+	// models from either Developer API (v1beta) or Vertex AI (v1beta1), sorted
+	// newest first by release date. Skips silently when unconfigured so
+	// hermetic tests and non-Gemini vaults emit no noise.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		if skip("gemini") {
+			return
+		}
+		if !CheckGeminiCredentials(ctx, cfg.Gemini) {
+			slog.Debug("gemini discovery skipped: credentials not configured")
+			return
+		}
+		list := ListGeminiVendorModels
+		if useCache {
+			list = ListGeminiVendorModelsCached
+		}
+		models, err := list(ctx, cfg.Gemini)
+		if err != nil {
+			addWarning("gemini", err)
+			return
+		}
+		mu.Lock()
+		all = append(all, models...)
+		mu.Unlock()
+	}()
 
 	// Bedrock vendor discovery. ListFoundationModels is a regional API, so
 	// the listing is the union across every walked region and EVERY region's
@@ -588,7 +621,8 @@ func filterDisabledProviders(models []ModelInfo, cfg AIConfig) []ModelInfo {
 	return out
 }
 
-// sortModels sorts by provider, then type (embedding first), then model ID.
+// sortModels sorts by provider, then type (embedding first). Gemini models
+// sort newest first by release date; other providers keep alphabetical ID order.
 func sortModels(models []ModelInfo) {
 	sort.Slice(models, func(i, j int) bool {
 		if models[i].Provider != models[j].Provider {
@@ -596,6 +630,9 @@ func sortModels(models []ModelInfo) {
 		}
 		if models[i].Type != models[j].Type {
 			return models[i].Type == "embedding" // embedding before generation
+		}
+		if models[i].Provider == "gemini" {
+			return geminiModelNewer(models[i], models[j])
 		}
 		return models[i].ID < models[j].ID
 	})

@@ -312,9 +312,13 @@ func TestInvalidateDiscoveryCache_RemovesCachesKeepsBaseline(t *testing.T) {
 	dir := setupDiscoveryCacheDir(t)
 	cfg := BedrockConfig{}
 
-	classicPath := filepath.Join(dir, "bedrock-us-east-1-default.json")
+	classicEast1 := filepath.Join(dir, "bedrock-us-east-1-default.json")
+	classicEast2 := filepath.Join(dir, "bedrock-us-east-2-default.json")
+	classicWest2 := filepath.Join(dir, "bedrock-us-west-2-default.json")
 	mantlePath := filepath.Join(dir, "bedrock-mantle-us-east-2-default.json")
-	writeSyntheticDiscoveryCache(t, classicPath, "us-east-1", time.Now())
+	writeSyntheticDiscoveryCache(t, classicEast1, "us-east-1", time.Now())
+	writeSyntheticDiscoveryCache(t, classicEast2, "us-east-2", time.Now())
+	writeSyntheticDiscoveryCache(t, classicWest2, "us-west-2", time.Now())
 	writeSyntheticDiscoveryCache(t, mantlePath, "us-east-2", time.Now())
 	if err := SaveDiscoverySeen(cfg, []string{"bedrock|m"}); err != nil {
 		t.Fatal(err)
@@ -324,10 +328,10 @@ func TestInvalidateDiscoveryCache_RemovesCachesKeepsBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatalf("invalidate: %v", err)
 	}
-	if len(removed) != 2 {
-		t.Fatalf("removed = %v, want both cache files", removed)
+	if len(removed) != 4 {
+		t.Fatalf("removed = %v, want all 4 cache files (3 classic regions + mantle)", removed)
 	}
-	for _, p := range []string{classicPath, mantlePath} {
+	for _, p := range []string{classicEast1, classicEast2, classicWest2, mantlePath} {
 		if _, statErr := os.Stat(p); !os.IsNotExist(statErr) {
 			t.Fatalf("cache file %s survived invalidation", p)
 		}
@@ -341,6 +345,24 @@ func TestInvalidateDiscoveryCache_RemovesCachesKeepsBaseline(t *testing.T) {
 	removed, err = InvalidateDiscoveryCache(cfg)
 	if err != nil || len(removed) != 0 {
 		t.Fatalf("second invalidate = (%v, %v), want (none, nil)", removed, err)
+	}
+}
+
+func TestInvalidateDiscoveryCacheForConfig_RemovesGeminiCache(t *testing.T) {
+	dir := setupDiscoveryCacheDir(t)
+	geminiPath := filepath.Join(dir, "gemini-api.json")
+	writeSyntheticDiscoveryCache(t, geminiPath, "api", time.Now())
+
+	aiCfg := DefaultAIConfig()
+	removed, err := InvalidateDiscoveryCacheForConfig(aiCfg)
+	if err != nil {
+		t.Fatalf("invalidate: %v", err)
+	}
+	if len(removed) != 1 || removed[0] != geminiPath {
+		t.Fatalf("removed = %v, want [%s]", removed, geminiPath)
+	}
+	if _, statErr := os.Stat(geminiPath); !os.IsNotExist(statErr) {
+		t.Fatalf("gemini cache file survived invalidation")
 	}
 }
 
