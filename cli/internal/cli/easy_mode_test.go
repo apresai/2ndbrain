@@ -23,16 +23,16 @@ func TestEasyModeDefaults_GeminiMatchesDefault(t *testing.T) {
 	}
 }
 
-func TestEasyModeDefaults_BedrockMatchesDefault(t *testing.T) {
-	embed, gen, dims := easyModeDefaults("bedrock")
+func TestEasyModeDefaults_LlamaLocalMatchesDefault(t *testing.T) {
+	embed, gen, dims := easyModeDefaults("llama-local")
 
-	if gen != "us.anthropic.claude-haiku-4-5-20251001-v1:0" {
-		t.Errorf("bedrock easy-mode generation = %q, want Haiku 4.5", gen)
+	if gen != "gemma4-e2b" {
+		t.Errorf("llama-local easy-mode generation = %q, want gemma4-e2b", gen)
 	}
-	if embed != "amazon.nova-2-multimodal-embeddings-v1:0" {
-		t.Errorf("bedrock easy-mode embedding = %q, want Nova-2", embed)
+	if embed != "embeddinggemma-2" {
+		t.Errorf("llama-local easy-mode embedding = %q, want embeddinggemma-2", embed)
 	}
-	if dims != 1024 {
-		t.Errorf("bedrock easy-mode dims = %d, want 1024", dims)
+	if dims != 768 {
+		t.Errorf("llama-local easy-mode dims = %d, want 768", dims)
 	}
 }

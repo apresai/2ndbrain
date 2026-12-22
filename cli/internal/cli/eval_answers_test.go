@@ -56,8 +56,8 @@ func TestContract_EvalAnswers_CredGated(t *testing.T) {
 	if testing.Short() {
 		t.Skip("cred-gated e2e")
 	}
-	if !ai.CheckBedrockCredentials(t.Context(), ai.BedrockConfig{Profile: "default", Region: "us-east-1"}) {
-		t.Skip("AWS credentials not configured")
+	if !ai.CheckGeminiCredentials(t.Context(), ai.DefaultAIConfig().Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 	_, root := newContractVault(t)
 

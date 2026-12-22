@@ -13,30 +13,30 @@ import (
 
 // Capability gating for the credential-dependent tests.
 //
-// hasAWSCreds/hasOpenRouterKey answer "is a credential env var SET", which is
-// not the question these tests need. In the state where the variables exist but
-// the provider cannot actually embed (an expired token, a wrong region, a
-// network that is down), an env-var check says "go ahead" and the test FAILS
-// instead of skipping. That is exactly how a transient outage once read as a
-// product regression and a blocked release.
+// Env-var checks alone answer "is a credential env var SET", which is not the
+// question these tests need. In the state where the variables exist but the
+// provider cannot actually embed (an expired token, a wrong project, a network
+// that is down), an env-var check says "go ahead" and the test FAILS instead
+// of skipping. That is exactly how a transient outage once read as a product
+// regression and a blocked release.
 //
 // embeddingCapable answers the real question by asking the binary to probe the
 // configured embedding model once per test binary. Going through the binary
-// rather than importing internal/ai matters: the binary resolves its own token,
-// region, and config (including the stored-key-over-env precedence), and that
+// rather than importing internal/ai matters: the binary resolves its own key,
+// project, and config (including stored-key-over-env precedence), and that
 // resolution is precisely what these tests depend on, so an in-process probe
 // could disagree with the thing under test.
 //
 // There are TWO verdicts because the tests run in two different environments,
 // and a single one is wrong for half of them. The battery drives the binary
 // under a throwaway HOME (runWithHome), where only environment credentials are
-// visible. TestE2E_* drives it under the caller's real HOME (run), where
-// ~/.aws, ~/.config/2nb/bedrock.json, and the Keychain are visible too.
+// visible. TestE2E_* drives it under the caller's real HOME (run), where the
+// Keychain and host config are visible too.
 //
 // A temp-HOME verdict is strictly more pessimistic, so gating the real-HOME
-// tests on it can never make one fail: it makes them SKIP in exactly the setups
-// they used to exercise (credentials in ~/.aws with AWS_PROFILE set), and a
-// silent skip in the maintainer's own configuration is its own kind of lie.
+// tests on it can never make one fail: it makes them SKIP in setups that only
+// work with host credentials, and a silent skip in the maintainer's own
+// configuration is its own kind of lie.
 var (
 	embedCapTemp capVerdict // probed under a throwaway HOME
 	embedCapHost capVerdict // probed under the caller's real HOME
@@ -91,12 +91,10 @@ func requireEmbeddingHostHome(t *testing.T) {
 }
 
 // hasAnyProviderCredentialSource is the cheap pre-filter: is there anything
-// here that could possibly carry a credential? Environment variables include
-// the Bedrock API key, which is how the macOS app and most of this project's
-// own tooling authenticate; omitting it would skip a fully working setup.
-// Under the real HOME, the file-based sources count too.
+// here that could possibly carry a credential? Under the real HOME, Keychain
+// sources count too.
 func hasAnyProviderCredentialSource(hostHome bool) bool {
-	return hasGeminiCredentialSource(hostHome) || hasBedrockCredentialSource(hostHome) || hasOpenRouterKey()
+	return hasGeminiCredentialSource(hostHome)
 }
 
 // hasGeminiCredentialSource reports whether a Gemini API key or GCP Vertex AI
@@ -107,63 +105,13 @@ func hasGeminiCredentialSource(hostHome bool) bool {
 			return true
 		}
 	}
-	if hostHome && runtime.GOOS == "darwin" &&
-		os.Getenv("2NB_BEDROCK_SKIP_KEYCHAIN") == "" && os.Getenv("2NB_SKIP_KEYCHAIN") == "" {
+	if hostHome && runtime.GOOS == "darwin" && os.Getenv("2NB_SKIP_KEYCHAIN") == "" {
 		cmd := exec.Command("security", "find-generic-password", "-s", "dev.apresai.2ndbrain", "-a", "gemini")
 		if cmd.Run() == nil {
 			return true
 		}
 	}
 	return false
-}
-
-// hasBedrockCredentialEnv reports the environment variables this pre-filter
-// TREATS as a Bedrock credential, which is deliberately not every variable that
-// could be one: OIDC (AWS_ROLE_ARN), ECS task roles, and session tokens all
-// carry credentials and are not listed. Every miss costs a skip, never a
-// failure, so the list buys a cheap "definitely nothing here" and is not worth
-// maintaining exhaustively. AWS_BEARER_TOKEN_BEDROCK earns its place: it is the
-// Bedrock API key, how the macOS app and most of this project's own tooling
-// authenticate, and it sets none of the variables hasAWSCreds looks at.
-func hasBedrockCredentialEnv() bool {
-	return hasAWSCreds() || os.Getenv("AWS_BEARER_TOKEN_BEDROCK") != ""
-}
-
-// hasBedrockCredentialFile reports the on-disk sources this pre-filter checks,
-// visible only under the real home: the shared AWS config and 2nb's own
-// machine-local key file. Not exhaustive either (a Keychain-stored key and the
-// AWS_SHARED_CREDENTIALS_FILE redirect are both real and both unchecked), for
-// the same reason.
-func hasBedrockCredentialFile() bool {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return false
-	}
-	for _, p := range []string{
-		filepath.Join(home, ".aws", "credentials"),
-		filepath.Join(home, ".aws", "config"),
-		filepath.Join(home, ".config", "2nb", "bedrock.json"),
-	} {
-		if _, err := os.Stat(p); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// hasBedrockCredentialSource answers "could this host reach Bedrock", for a
-// test that has cleared the gate and must now choose a provider. It is
-// deliberately broader than hasAWSCreds, which sees only three env vars: a host
-// with a Bedrock API key or ~/.aws credentials passes the capability gate, and
-// picking a provider on the narrow question would then aim at the wrong one.
-//
-// It takes hostHome for the same reason its sibling does, and callers must pass
-// the mode their subprocess actually runs in. Baking in the real-home answer
-// would make a future runWithHome caller see the developer's ~/.aws, choose
-// Bedrock, and hand it to a child that cannot read those files: a hard failure
-// where the whole point of this file is a skip.
-func hasBedrockCredentialSource(hostHome bool) bool {
-	return hasBedrockCredentialEnv() || (hostHome && hasBedrockCredentialFile())
 }
 
 // probeEmbedding runs one real embedding call in a throwaway vault and reports

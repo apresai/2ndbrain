@@ -62,18 +62,17 @@ func TestPromotedEntry(t *testing.T) {
 	// builtin supplies all of it again on read, so leaving the row bare loses
 	// nothing.
 	t.Run("a builtin model carries nothing from the merged base", func(t *testing.T) {
-		builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+		builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 		if builtin == nil {
-			t.Fatalf("%s is not in the builtin catalog; this test cannot detect mirroring without it", novaEmbeddingID)
+			t.Fatal("gemini-embedding-2 is not in the builtin catalog; this test cannot detect mirroring without it")
 		}
 		if builtin.Name == "" || builtin.ContextLen == 0 || builtin.Dimensions == 0 || builtin.PriceIn == 0 {
-			t.Fatalf("the builtin %s row no longer carries the facts this test watches: %+v", novaEmbeddingID, builtin)
+			t.Fatalf("the builtin gemini-embedding-2 row no longer carries the facts this test watches: %+v", builtin)
 		}
-		// A merged row: the builtin's facts, as every save path used to see them.
 		base := *builtin
 		embedResult := &ai.TestProbeResult{
-			ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-			OK: true, Detail: "dims=1024", Latency: "123ms",
+			ModelID: "gemini-embedding-2", Provider: "gemini", Type: "embedding",
+			OK: true, Detail: "dims=768", Latency: "123ms",
 		}
 
 		entry := promotedEntry(&base, embedResult)

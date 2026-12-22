@@ -42,7 +42,7 @@ func launchOptionsParsing() {
     #expect(eqOverride.guiControlDir?.path == "/tmp/eq-ctrl")
 }
 
-@Test("GUIActionTracker redacts Gemini, OpenRouter, Bedrock, and env-assigned secrets")
+@Test("GUIActionTracker redacts Gemini, API tokens, and env-assigned secrets")
 func secretRedaction() {
     let raw = [
         "AIza" + "SyTestSecretKey123456789012345",

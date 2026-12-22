@@ -30,8 +30,8 @@ var aiEmbedProbeCmd = &cobra.Command{
 concurrency levels and measures throughput and errors at each, then recommends
 the lowest level that reaches near-peak throughput before throttling appears.
 
-AWS does not publish per-account Bedrock RPM quotas, so this discovers your real
-ceiling empirically. Apply the result with:
+This discovers your real per-account embedding RPM ceiling empirically by
+timing real embed calls. Apply the result with:
   2nb config set ai.embed_concurrency <N>
 
 It makes real embedding calls on the sample (a small cost); pass --yes to skip

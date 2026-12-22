@@ -74,18 +74,23 @@ func TestGetConfigValue_SimilarityThreshold(t *testing.T) {
 func TestSetConfigValue_Provider(t *testing.T) {
 	// A valid provider sets the value and clears that provider's disabled flag,
 	// so the CLI and GUI agree the active provider is "on".
-	cfg := ai.DefaultAIConfig() // ollama ships disabled
-	if !cfg.Ollama.Disabled {
-		t.Fatal("precondition: default ollama should ship disabled")
+	cfg := ai.DefaultAIConfig() // llama-local ships disabled
+	if !cfg.Llama.Disabled {
+		t.Fatal("precondition: default llama-local should ship disabled")
 	}
-	if err := setConfigValue(&cfg, "ai.provider", "ollama"); err != nil {
-		t.Fatalf("setConfigValue(ai.provider, ollama): %v", err)
+	if err := setConfigValue(&cfg, "ai.provider", "llama-local"); err != nil {
+		t.Fatalf("setConfigValue(ai.provider, llama-local): %v", err)
 	}
-	if cfg.Provider != "ollama" {
-		t.Errorf("cfg.Provider = %q, want ollama", cfg.Provider)
+	if cfg.Provider != "llama-local" {
+		t.Errorf("cfg.Provider = %q, want llama-local", cfg.Provider)
 	}
-	if cfg.Ollama.Disabled {
-		t.Error("activating ollama did not clear ai.ollama.disabled")
+	if cfg.Llama.Disabled {
+		t.Error("activating llama-local did not clear ai.llama.disabled")
+	}
+
+	// A removed provider returns an actionable migration error.
+	if err := setConfigValue(&cfg, "ai.provider", "bedrock"); err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Errorf("setConfigValue(ai.provider, bedrock) = %v, want removed-provider error", err)
 	}
 
 	// An unknown provider (typo) is rejected with the valid list, not saved.
@@ -129,18 +134,18 @@ func TestConfigSetEmbeddingModel_SyncsDimensions(t *testing.T) {
 func TestConfigSetProvider_WarnsButSavesAndRejectsUnknown(t *testing.T) {
 	_, root := newContractVault(t)
 
-	// Switching ai.provider to openrouter orphans the (bedrock) embedding model,
-	// so Validate() warns — but the write must still SUCCEED (warn, don't
-	// refuse) so a step-by-step reconfigure isn't blocked midway.
-	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "openrouter"); err != nil {
-		t.Fatalf("config set ai.provider openrouter must warn, not error: %v", err)
+	// Switching ai.provider to llama-local orphans the (gemini) embedding model,
+	// so Validate() warns, but the write must still succeed so a step-by-step
+	// reconfigure is not blocked midway.
+	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "llama-local"); err != nil {
+		t.Fatalf("config set ai.provider llama-local must warn, not error: %v", err)
 	}
 	out, err := runCLIArgs(t, root, "config", "get", "ai.provider")
 	if err != nil {
 		t.Fatalf("config get ai.provider: %v", err)
 	}
-	if got := strings.TrimSpace(string(out)); got != "openrouter" {
-		t.Errorf("ai.provider = %q, want openrouter (a warning must not block the save)", got)
+	if got := strings.TrimSpace(string(out)); got != "llama-local" {
+		t.Errorf("ai.provider = %q, want llama-local (a warning must not block the save)", got)
 	}
 
 	// An unknown provider is rejected end-to-end.
@@ -230,9 +235,9 @@ func TestSettableConfigKeys_includesThreshold(t *testing.T) {
 func dummyConfigValue(key string) string {
 	switch key {
 	case "ai.provider", "ai.embedding_provider", "ai.generation_provider", "ai.rerank.provider":
-		return "bedrock"
+		return "gemini"
 	case "ai.dimensions":
-		return "1024"
+		return "768"
 	case "ai.task_preset", "ai.llama.task_prefix":
 		return "code"
 	case "ai.similarity_threshold":
@@ -503,12 +508,12 @@ func TestConfigSetPerSlotProviders_ComboAndReset(t *testing.T) {
 	if _, err := runCLIArgs(t, root, "config", "set", "ai.embedding_provider", "llama-local"); err != nil {
 		t.Fatalf("re-set ai.embedding_provider: %v", err)
 	}
-	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "ollama"); err != nil {
-		t.Fatalf("set unified ai.provider ollama: %v", err)
+	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "llama-local"); err != nil {
+		t.Fatalf("set unified ai.provider llama-local: %v", err)
 	}
-	checkGet("ai.provider", "ollama")
-	checkGet("ai.embedding_provider", "ollama")
-	checkGet("ai.generation_provider", "ollama")
+	checkGet("ai.provider", "llama-local")
+	checkGet("ai.embedding_provider", "llama-local")
+	checkGet("ai.generation_provider", "llama-local")
 
 	// Unknown provider rejected on slot key.
 	if _, err := runCLIArgs(t, root, "config", "set", "ai.embedding_provider", "not-a-provider"); err == nil {

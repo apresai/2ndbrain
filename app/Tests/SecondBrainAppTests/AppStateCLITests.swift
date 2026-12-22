@@ -267,14 +267,6 @@ func credentialProbeEnvironmentModes() {
     #expect(vertexNoLocEnv["2NB_DOCTOR_PROBE_GCP_PROJECT"] == "my-gcp-project")
     #expect(vertexNoLocEnv["GOOGLE_CLOUD_LOCATION"] == nil)
     #expect(vertexNoLocEnv["2NB_DOCTOR_PROBE_GCP_LOCATION"] == nil)
-
-    let bedrockEnv = AppState.credentialProbeEnvironment(
-        provider: "bedrock",
-        apiKey: "bedrock-token"
-    )
-    #expect(bedrockEnv["2NB_DOCTOR_PROBE_PROVIDER"] == "bedrock")
-    #expect(bedrockEnv["AWS_BEARER_TOKEN_BEDROCK"] == "bedrock-token")
-    #expect(bedrockEnv["2NB_BEDROCK_IGNORE_PREFER_STORED"] == "1")
 }
 
 @Test("AppState.searchNotesForPicker falls back to disk on unindexed vaults (title, path, body)")

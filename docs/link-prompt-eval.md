@@ -6,7 +6,7 @@ page documents how that system prompt (`suggestTargetRerankSystem`) was selected
 is used, and the measured numbers behind the auto-fix ("Fix all") gate decision.
 
 The reproducible harness is `cli/internal/cli/linkfix_eval_test.go`, double-gated like the polish
-prompt eval (real Bedrock credentials AND an explicit opt-in, since it spends real money):
+prompt eval (real AI provider credentials and an explicit opt-in, since it spends real money; the original 2026-07-11 selection run recorded below predated the move from Bedrock to Google Gemini and Local Gemma):
 
 ```bash
 env RUN_LINKFIX_EVAL=1 2NB_EVAL_VAULT=/path/to/vault \

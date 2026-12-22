@@ -1,6 +1,6 @@
 # Getting Started with 2ndbrain + Obsidian
 
-2ndbrain adds **AI** to your existing Obsidian vault: semantic search, RAG question-answering, and an indexer that understands wikilinks, aliases, tags, Canvas, and Bases. It defaults to AWS Bedrock and can run fully local (Ollama) if you prefer. Your notes stay plain Markdown on disk. 2ndbrain never rewrites them.
+2ndbrain adds **AI** to your existing Obsidian vault: semantic search, RAG question-answering, and an indexer that understands wikilinks, aliases, tags, Canvas, and Bases. It defaults to Google Gemini and can run fully offline with Local Gemma (`llama-local`, bundled `llama.cpp` Metal engine) if you prefer. Your notes stay plain Markdown on disk. 2ndbrain never rewrites them.
 
 There are three pieces, and you only need the first two to get going:
 
@@ -12,7 +12,7 @@ Total setup time: about 10 minutes.
 
 > Want the app-first walkthrough (dashboard, plugin, AI, and MCP in one pass)? See the [Quick Start guide](../quick-start.md). This page is the CLI-first route through the same setup.
 
-> **Prefer fewer terminal steps?** Skip to [Step 4](#step-4-install-the-obsidian-plugin): install the plugin and its first-run wizard downloads the `2nb` CLI and indexes your vault for you. Connecting AI still needs AWS credentials (or `2nb ai setup`); the wizard checks readiness and points you to it. Steps 1–3 below are the full terminal route.
+> **Prefer fewer terminal steps?** Skip to [Step 4](#step-4-install-the-obsidian-plugin): install the plugin and its first-run wizard downloads the `2nb` CLI and indexes your vault for you. Connecting AI needs Google Gemini credentials (or Local Gemma via `2nb ai setup`); the wizard checks readiness and points you to it. Steps 1-3 below are the full terminal route.
 
 ---
 
@@ -51,20 +51,17 @@ Search works immediately on keywords. The AI features (semantic ranking + Ask) n
 
 ---
 
-## Step 3: Turn on AI (default: AWS Bedrock)
+## Step 3: Turn on AI (default: Google Gemini)
 
-By default 2ndbrain uses **AWS Bedrock** (Claude **Haiku 4.5** for answers and **Nova-2** for embeddings). Authenticate with a Bedrock API key (dashboard Settings, `2nb config bedrock`, or `AWS_BEARER_TOKEN_BEDROCK`) or with existing AWS SigV4 credentials. Run the wizard:
+By default 2ndbrain uses **Google Gemini** (`gemini-4-hydrogen` for answers and `gemini-embedding-2` for 768d embeddings). Authenticate with a Gemini API key (`GEMINI_API_KEY` or `2nb config set-key gemini`; `GOOGLE_API_KEY` is ignored) or Vertex AI on your own GCP project (`2nb config set ai.gemini.project <your-gcp-project-id>` plus `gcloud auth application-default login`). Run the wizard:
 
 ```bash
 2nb ai setup
 ```
 
-It detects a Bedrock API key (`AWS_BEARER_TOKEN_BEDROCK`, `~/.config/2nb/bedrock.json`, or the Keychain) or SigV4 credentials (`~/.aws/credentials`, `AWS_PROFILE`, or `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY`), confirms the region, and verifies the models. One-time AWS gotcha: enable access to the Claude + Nova models in the AWS console under **Bedrock → Model access** for your region.
+It checks your Gemini credentials (or lets you enable offline Local Gemma), tests the models, and saves verified results.
 
-**No AWS account?** The same wizard lets you opt into an alternative (these are off by default):
-
-- **Ollama**: fully local + private, nothing leaves your machine. `brew install ollama`, then the wizard pulls the models for you.
-- **OpenRouter**: one API key for many hosted models.
+**Want fully offline AI?** Choose **Local Gemma (`llama-local`)** in `2nb ai setup`: it uses the bundled arm64 Metal `llama.cpp` engine and downloads sha256-verified GGUF weights (`embeddinggemma-2`, `gemma4-e2b`, optional `bge-reranker-v2-m3`) into `~/Library/Caches/2nb/models/`.
 
 Then build embeddings and confirm:
 
@@ -78,7 +75,7 @@ Then build embeddings and confirm:
 
 ## Step 4: Install the Obsidian plugin
 
-The plugin is a thin wrapper around the `2nb` CLI, and **it can download and manage the CLI for you**, so most of setup happens inside Obsidian. (If you already ran Steps 1–3, the plugin just detects your existing `2nb`.) Connecting AWS Bedrock still needs your AWS credentials, which the wizard verifies and guides you to set.
+The plugin is a thin wrapper around the `2nb` CLI, and **it can download and manage the CLI for you**, so most of setup happens inside Obsidian. (If you already ran Steps 1-3, the plugin just detects your existing `2nb`.) Connecting Google Gemini still needs your API key or GCP project credentials, which the wizard verifies and guides you to set (or pick Local Gemma for offline use).
 
 1. **Install the plugin.** Simplest if you already have the CLI (Steps 1–3): run `2nb plugin install` from inside the vault; it downloads the built `manifest.json` / `main.js` / `styles.css` from the latest release into `<vault>/.obsidian/plugins/obsidian-2ndbrain/`. Or via [BRAT](https://github.com/TfTHacker/obsidian42-brat) for auto-updates: BRAT → *Add beta plugin* → `apresai/2ndbrain`. Or manually: download those three files from the latest [release](https://github.com/apresai/2ndbrain/releases) into the same folder.
 
@@ -86,7 +83,7 @@ The plugin is a thin wrapper around the `2nb` CLI, and **it can download and man
 
 3. **Run the first-run wizard.** It opens automatically the first time (or Command Palette → *2ndbrain AI: Setup wizard*):
    - **Download 2nb CLI**: one click installs the binary into the plugin folder (macOS; it's ad-hoc signed and de-quarantined for you). Already installed via `brew install apresai/tap/2nb`? The wizard detects it.
-   - **Connect AI**: confirms AWS Bedrock is ready, or shows how to set it up (you supply AWS credentials; or opt into Ollama/OpenRouter via `2nb ai setup`).
+   - **Connect AI**: confirms Google Gemini (or Local Gemma) is ready, or shows how to set it up via `2nb ai setup`.
    - **Index now**: builds the search index.
 
 > Want a custom binary location? Settings → 2ndbrain AI → **2nb CLI Path** (the default `2nb` checks the plugin's managed copy, then `/opt/homebrew/bin`, `/usr/local/bin`, `~/go/bin`, then PATH).

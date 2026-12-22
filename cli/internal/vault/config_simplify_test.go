@@ -8,7 +8,7 @@ import (
 )
 
 // TestDefaultConfig_NoLegacyEmbeddingBlock asserts the dead `embedding:` block
-// is gone and the AI defaults (Bedrock; Ollama/OpenRouter opt-in) are present.
+// is gone and the AI defaults (Gemini enabled; llama-local opt-in) are present.
 func TestDefaultConfig_NoLegacyEmbeddingBlock(t *testing.T) {
 	dir := t.TempDir()
 	if err := DefaultConfig("myvault").Save(dir); err != nil {
@@ -30,9 +30,8 @@ func TestDefaultConfig_NoLegacyEmbeddingBlock(t *testing.T) {
 	if cfg.AI.Provider != "gemini" {
 		t.Errorf("default provider = %q, want gemini", cfg.AI.Provider)
 	}
-	if !cfg.AI.Ollama.Disabled || !cfg.AI.OpenRouter.Disabled {
-		t.Errorf("Ollama/OpenRouter should ship disabled (opt-in): ollama=%v openrouter=%v",
-			cfg.AI.Ollama.Disabled, cfg.AI.OpenRouter.Disabled)
+	if !cfg.AI.Llama.Disabled {
+		t.Errorf("llama-local should ship disabled (opt-in): llama=%v", cfg.AI.Llama.Disabled)
 	}
 	if cfg.AI.Gemini.Disabled {
 		t.Error("Gemini should be enabled by default")

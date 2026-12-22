@@ -4,8 +4,8 @@ import SecondBrainCore
 
 // These tests exercise the real `2nb` binary resolved by CLIPath. When the
 // binary isn't installed at one of the known locations, the tests skip
-// instead of failing — matching the no-mock policy from CLAUDE.md and the
-// existing pattern in bedrock/openrouter Go tests.
+// instead of failing, matching the no-mock policy from CLAUDE.md and the
+// existing pattern in Go tests.
 
 // Set 2NB_TEST exactly once before any test shells out to `2nb`. The
 // `vault create` subprocess in VaultManager.initializeVault inherits this and

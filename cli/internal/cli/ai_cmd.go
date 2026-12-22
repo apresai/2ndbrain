@@ -4,10 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/apresai/2ndbrain/internal/ai"
 	"github.com/apresai/2ndbrain/internal/llama"
@@ -143,13 +141,13 @@ func summarizeModelAccess(vaultRoot string, providers ...string) *ModelAccessSum
 
 // ProviderStatus is the GUI-facing shape of a single provider's health.
 type ProviderStatus struct {
-	Name          string `json:"name"`             // bedrock | openrouter | ollama
+	Name          string `json:"name"`             // gemini | llama-local
 	ConfigPresent bool   `json:"config_present"`   // creds / endpoint configured
 	Disabled      bool   `json:"disabled"`         // user explicitly silenced via ai.<provider>.disabled
 	Reachable     bool   `json:"reachable"`        // cheap probe succeeded
 	Reason        string `json:"reason,omitempty"` // human-readable "why not ready" when relevant
-	Detail        string `json:"detail,omitempty"` // endpoint / region / env var name for UX
-	// TokenSource is bedrock-only: env | file | keychain | none.
+	Detail        string `json:"detail,omitempty"` // project / endpoint metadata for UX
+	// TokenSource is optional credential source metadata.
 	TokenSource string `json:"token_source,omitempty"`
 }
 
@@ -307,14 +305,11 @@ func runAIStatus(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Model access:     %d verified, %d access denied, %d other failures (last verified %s; run `2nb models verify` to refresh)\n",
 			ma.Verified, ma.AccessDenied, ma.OtherFailures, ma.LastVerifiedAt)
 	}
-	// Loud degradation: an asymmetric model (Nova) embeds queries
-	// GENERIC_RETRIEVAL, which collapses the cosine scale (true matches land
-	// ~0.25-0.45). A threshold above ~0.45 is almost certainly carried over from
-	// the old symmetric embedding and will silently reject every semantic match,
-	// degrading search to BM25-only. Flag it with the one-line fix.
-	if ai.IsAsymmetricEmbeddingModel(status.EmbeddingModel) && status.SimilarityThreshold > 0.45 {
-		fmt.Printf("  ⚠ threshold %g looks calibrated for the old symmetric embedding; semantic search\n"+
-			"    will reject real matches. Fix: `2nb config set ai.similarity_threshold 0.25`.\n", status.SimilarityThreshold)
+	// Flag an extreme threshold (> 0.80) for asymmetric embedding models.
+	// Current defaults (gemini-embedding-2, embeddinggemma-2) recommend 0.60.
+	if isAsymmetricEmbeddingModel(status.EmbeddingModel) && status.SimilarityThreshold > 0.80 {
+		fmt.Printf("  warning: threshold %g is very high for asymmetric embedding model %s; semantic search\n"+
+			"    may reject real matches. Fix: `2nb config set ai.similarity_threshold 0.60`.\n", status.SimilarityThreshold, status.EmbeddingModel)
 		// Name the cause instead of guessing at it. The old text always said
 		// "or clear the saved calibration", which sent a user hunting for a
 		// calibration that does not exist whenever the value came from the
@@ -379,7 +374,7 @@ func runAIStatus(cmd *cobra.Command, args []string) error {
 	}
 
 	// Suggest local alternative for paid providers
-	if embedProvider != "ollama" && embedProvider != "llama-local" && ai.HasKnownPricing(embedModel) && !ai.IsExplicitlyFree(embedModel) {
+	if embedProvider != "llama-local" && ai.HasKnownPricing(embedModel) && !ai.IsExplicitlyFree(embedModel) {
 		fmt.Fprintf(os.Stderr, "\nTip: run `2nb ai setup` for free on-device AI with Local Gemma (llama-local)\n")
 	}
 
@@ -494,18 +489,16 @@ func runAIEmbed(cmd *cobra.Command, args []string) error {
 	return output.Write(os.Stdout, format, vecs[0])
 }
 
-// collectProviderStatus returns a per-provider readiness snapshot for Bedrock,
-// OpenRouter, Ollama, and llama-local. Used by `ai status --json` and the GUI's
-// AI Hub. It reports every provider, not just the active one, so the UI can show
-// "Ollama is running" while Bedrock is active.
+// collectProviderStatus returns a per-provider readiness snapshot for Gemini
+// and llama-local. Used by `ai status --json` and the GUI's AI Hub. It reports
+// both supported providers, not just the active one.
 //
-// The probes are cheap: OpenRouter is a credentials check with no request at
-// all, Ollama and llama-local are local endpoint pings, and Bedrock is one free
-// control-plane call. active carries the ACTIVE provider's already-resolved
-// verdict so it is not asked again (the cache would usually have served the
-// repeat for free; carrying it also guarantees both surfaces report the SAME
-// answer). A provider that is not the active one was never asked and resolves
-// its own.
+// active carries the ACTIVE provider's already-resolved verdict so it is not
+// asked again. A provider that is not active resolves its own.
+func isAsymmetricEmbeddingModel(modelID string) bool {
+	return strings.HasPrefix(modelID, "gemini-embedding-") || strings.HasPrefix(modelID, "embeddinggemma-")
+}
+
 func slotVerdictFor(providerName string, cfg ai.AIConfig, embedReady providerReadiness, genActive ...providerReadiness) (providerReadiness, bool) {
 	if cfg.EffectiveEmbeddingProvider() == providerName && embedReady.resolved {
 		return embedReady, true
@@ -519,9 +512,6 @@ func slotVerdictFor(providerName string, cfg ai.AIConfig, embedReady providerRea
 func collectProviderStatus(ctx context.Context, cfg ai.AIConfig, embedReady, genReady providerReadiness) []ProviderStatus {
 	out := []ProviderStatus{
 		geminiProviderStatus(ctx, cfg, embedReady, genReady),
-		bedrockProviderStatus(ctx, cfg, embedReady, genReady),
-		openrouterProviderStatus(cfg),
-		ollamaProviderStatus(ctx, cfg),
 		llamaProviderStatus(ctx, cfg),
 	}
 	return out
@@ -619,100 +609,6 @@ func llamaProviderStatus(ctx context.Context, cfg ai.AIConfig) ProviderStatus {
 		} else {
 			s.Reason = "local model weights not downloaded"
 		}
-	}
-	return s
-}
-
-func bedrockProviderStatus(ctx context.Context, cfg ai.AIConfig, active providerReadiness, genActive ...providerReadiness) ProviderStatus {
-	resolved := ai.ResolveBedrockConfig(cfg.Bedrock)
-	_, src := ai.ResolveBedrockToken()
-	detail := resolved.Region
-	if src != ai.BedrockTokenNone {
-		detail = resolved.Region + " token:" + string(src)
-	}
-	s := ProviderStatus{
-		Name:          "bedrock",
-		Disabled:      cfg.Bedrock.Disabled,
-		ConfigPresent: resolved.Region != "",
-		Detail:        detail,
-		TokenSource:   string(src),
-	}
-	if s.Disabled {
-		s.Reason = "disabled in vault config"
-		return s
-	}
-	if !s.ConfigPresent {
-		s.Reason = "region not set (ai.bedrock.region)"
-		return s
-	}
-	// Reuse only a verdict that was actually PROBED for the active slot.
-	if v, ok := slotVerdictFor("bedrock", cfg, active, genActive...); ok {
-		s.Reachable = v.ready
-		s.Reason = v.shortReason()
-		return s
-	}
-	if emb, err := ai.DefaultRegistry.Embedder("bedrock"); err == nil {
-		r := resolveReadiness(ctx, emb)
-		s.Reachable = r.ready
-		s.Reason = r.shortReason()
-	} else {
-		s.Reason = "bedrock not registered (check ai.provider setup)"
-	}
-	return s
-}
-
-func openrouterProviderStatus(cfg ai.AIConfig) ProviderStatus {
-	s := ProviderStatus{
-		Name:          "openrouter",
-		Disabled:      cfg.OpenRouter.Disabled,
-		ConfigPresent: ai.HasAPIKey("openrouter"),
-		Detail:        cfg.OpenRouter.APIKeyEnv,
-	}
-	if s.Disabled {
-		s.Reason = "disabled in vault config"
-		return s
-	}
-	if !s.ConfigPresent {
-		s.Reason = "no API key (set $OPENROUTER_API_KEY or run `2nb config set-key openrouter`)"
-		return s
-	}
-	// Having a key implies we can hit the API; we don't ping live here
-	// to keep `ai status` fast. The Hub's test action will surface real
-	// network issues when the user runs a probe.
-	s.Reachable = true
-	return s
-}
-
-func ollamaProviderStatus(ctx context.Context, cfg ai.AIConfig) ProviderStatus {
-	endpoint := cfg.Ollama.Endpoint
-	if endpoint == "" {
-		endpoint = "http://localhost:11434"
-	}
-	s := ProviderStatus{
-		Name:          "ollama",
-		Disabled:      cfg.Ollama.Disabled,
-		ConfigPresent: true, // endpoint always has a default
-		Detail:        endpoint,
-	}
-	if s.Disabled {
-		s.Reason = "disabled in vault config"
-		return s
-	}
-	// Cheap HTTP probe regardless of provider registration — users want
-	// to see "Ollama is running" even if Bedrock is the currently-active
-	// provider, so we don't gate on DefaultRegistry.
-	reqCtx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, "GET", endpoint+"/api/tags", nil)
-	if err == nil {
-		resp, reqErr := http.DefaultClient.Do(req)
-		if reqErr == nil {
-			resp.Body.Close()
-			s.Reachable = resp.StatusCode < 500
-		}
-	}
-	if !s.Reachable {
-		s.Reason = "not running on " + endpoint
 	}
 	return s
 }

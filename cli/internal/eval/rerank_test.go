@@ -37,27 +37,24 @@ func TestRerankRetrievalAB(t *testing.T) {
 	}
 	defer v.DB.Close()
 	cfg := v.Config.AI
-	if cfg.Provider != "bedrock" {
-		t.Skipf("rerank A/B needs a bedrock vault, got provider %q", cfg.Provider)
+	if cfg.Provider != "gemini" {
+		t.Skipf("rerank A/B needs a gemini vault, got provider %q", cfg.Provider)
 	}
 	ctx := context.Background()
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, cfg.Bedrock, cfg, v.Root); err != nil {
-		t.Skipf("bedrock init (creds?): %v", err)
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, cfg.Gemini, cfg); err != nil {
+		t.Skipf("gemini init (creds?): %v", err)
 	}
-	emb, err := ai.DefaultRegistry.Embedder("bedrock")
+	emb, err := ai.DefaultRegistry.Embedder("gemini")
 	if err != nil || !emb.Available(ctx) {
-		t.Skip("bedrock embedder not available (no creds / no Nova access)")
+		t.Skip("gemini embedder not available (no creds)")
 	}
-	gen, err := ai.DefaultRegistry.Generator("bedrock")
+	gen, err := ai.DefaultRegistry.Generator("gemini")
 	if err != nil {
 		t.Skipf("no generator: %v", err)
 	}
-	reranker, err := ai.NewBedrockReranker(ctx, cfg.Bedrock, ai.DefaultRerankModel)
-	if err != nil {
-		t.Skipf("bedrock reranker: %v", err)
-	}
+	reranker := ai.NewLlamaReranker(ai.DefaultRerankModel, cfg.Llama.RerankEndpoint)
 	if !reranker.Available(ctx) {
-		t.Skip("bedrock reranker not available (region/creds)")
+		t.Skip("local reranker not available")
 	}
 
 	n := envInt("EVAL_N", 24)
@@ -119,13 +116,9 @@ func TestRerankAnswerAB(t *testing.T) {
 	}
 	defer v.DB.Close()
 	ctx := context.Background()
-
-	reranker, err := ai.NewBedrockReranker(ctx, cfg.Bedrock, ai.DefaultRerankModel)
-	if err != nil {
-		t.Skipf("bedrock reranker: %v", err)
-	}
+	reranker := ai.NewLlamaReranker(ai.DefaultRerankModel, cfg.Llama.RerankEndpoint)
 	if !reranker.Available(ctx) {
-		t.Skip("bedrock reranker not available (region/creds)")
+		t.Skip("local reranker not available")
 	}
 
 	n := envInt("EVAL_N", 20)
@@ -216,9 +209,9 @@ func TestRerankFullNoteRetrievalAB(t *testing.T) {
 	}
 	defer v.DB.Close()
 	ctx := context.Background()
-	reranker, err := ai.NewBedrockReranker(ctx, cfg.Bedrock, ai.DefaultRerankModel)
-	if err != nil || !reranker.Available(ctx) {
-		t.Skip("bedrock reranker not available")
+	reranker := ai.NewLlamaReranker(ai.DefaultRerankModel, cfg.Llama.RerankEndpoint)
+	if !reranker.Available(ctx) {
+		t.Skip("local reranker not available")
 	}
 	n := envInt("EVAL_N", 20)
 	qa, err := LoadOrGenerateQASet(ctx, v, gen, n, 0, qaCachePath())

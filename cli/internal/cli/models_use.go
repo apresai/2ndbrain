@@ -37,7 +37,7 @@ hints. Pass --test to probe the model live before updating config.yaml.`,
 }
 
 func init() {
-	modelsUseCmd.Flags().StringVar(&useProvider, "provider", "", "Provider: gemini, bedrock, openrouter, ollama, llama-local (auto-detected if omitted)")
+	modelsUseCmd.Flags().StringVar(&useProvider, "provider", "", "Provider: gemini, llama-local (auto-detected if omitted)")
 	modelsUseCmd.Flags().StringVar(&useModelType, "type", "", "Model type: embedding, generation, or rerank (auto-detected if omitted)")
 	modelsUseCmd.Flags().StringVar(&useThinking, "thinking", "", "Reasoning effort for generation models: none, minimal, low, medium, high, xhigh")
 	modelsUseCmd.Flags().StringVar(&useThinking, "effort", "", "Alias for --thinking")
@@ -97,12 +97,9 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 	defer v.Close()
 	setupFileLogging(v)
 
-	ref, err := ai.ParseRouteRef(args[0])
+	ref, err := parseModelRef(args[0], useProvider)
 	if err != nil {
 		return exitWithError(ExitValidation, "error: "+err.Error())
-	}
-	if useProvider != "" {
-		ref.Provider = useProvider
 	}
 
 	ctx := context.Background()
@@ -141,11 +138,10 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 	discoveredAdded := false
 
 	if useTest {
-		regions := ai.ResolveBedrockRegions(v.Config.AI.Bedrock)
 		probeCandidate := candidate
 		probeCandidate.Provider = provider
 		probeCandidate.Type = modelType
-		result, probeErr := ai.TestProbeModelInfoInRegions(ctx, v.Config.AI, probeCandidate, v.Root, regions)
+		result, probeErr := ai.TestProbeModelInfo(ctx, v.Config.AI, probeCandidate, v.Root)
 		if probeErr != nil {
 			return fmt.Errorf("probe %s: %w", candidate.ID, probeErr)
 		}
@@ -204,7 +200,7 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 	switch modelType {
 	case "generation":
 		cfg.GenerationProvider = provider
-		setModelSlot(&cfg, "ai.generation_model", candidate.ID, candidate.Plane, candidate.Region)
+		cfg.SetGenerationModel(candidate.ID)
 		if cfg.EffectiveEmbeddingProvider() == provider {
 			cfg.Provider = provider
 			cfg.EmbeddingProvider = ""
@@ -231,7 +227,7 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 		prevDims := cfg.Dimensions
 		prevModel := cfg.EmbeddingModel
 		cfg.EmbeddingProvider = provider
-		setModelSlot(&cfg, "ai.embedding_model", candidate.ID, candidate.Plane, candidate.Region)
+		cfg.SetEmbeddingModel(candidate.ID)
 		if cfg.EffectiveGenerationProvider() == provider {
 			cfg.Provider = provider
 			cfg.EmbeddingProvider = ""
@@ -256,7 +252,7 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 	case "rerank":
 		cfg.Rerank.Provider = provider
 		cfg.Rerank.Enabled = true
-		setModelSlot(&cfg, "ai.rerank.model", candidate.ID, candidate.Plane, candidate.Region)
+		cfg.SetRerankModel(candidate.ID)
 	}
 
 	v.Config.AI = cfg
@@ -318,7 +314,7 @@ func clampGeminiEffort(modelID, effort string, notes *[]string) string {
 	return effort
 }
 
-func resolveModelForUse(ctx context.Context, v *vault.Vault, ref ai.RouteRef, modelTypeOverride string) (ai.ModelInfo, bool, error) {
+func resolveModelForUse(ctx context.Context, v *vault.Vault, ref modelRef, modelTypeOverride string) (ai.ModelInfo, bool, error) {
 	lookup := func(cached bool) (*ai.MergedModelList, error) {
 		return ai.BuildModelList(ctx, ai.MergedListOptions{
 			Config:                   v.Config.AI,
@@ -348,13 +344,11 @@ func resolveModelForUse(ctx context.Context, v *vault.Vault, ref ai.RouteRef, mo
 		}
 		vMatches := findIn(list.Verified)
 		if len(vMatches) > 0 {
-			chosen, err := pickSingleRouteForUse(vMatches, ref, v.Config.AI)
-			return chosen, false, true, err
+			return vMatches[0], false, true, nil
 		}
 		uMatches := findIn(list.Unverified)
 		if len(uMatches) > 0 {
-			chosen, err := pickSingleRouteForUse(uMatches, ref, v.Config.AI)
-			return chosen, true, true, err
+			return uMatches[0], true, true, nil
 		}
 		return ai.ModelInfo{}, false, false, nil
 	}
@@ -391,17 +385,5 @@ func resolveModelForUse(ctx context.Context, v *vault.Vault, ref ai.RouteRef, mo
 		ID:       ref.ID,
 		Provider: inferred,
 		Type:     modelType,
-		Plane:    ref.Plane,
-		Region:   ref.Region,
 	}, false, nil
-}
-
-func pickSingleRouteForUse(matches []ai.ModelInfo, ref ai.RouteRef, cfg ai.AIConfig) (ai.ModelInfo, error) {
-	if len(matches) == 1 {
-		return matches[0], nil
-	}
-	if ref.Plane != "" || ref.Region != "" {
-		return ai.ModelInfo{}, exitWithError(ExitValidation, fmt.Sprintf("%s matched %d routes; qualify more specifically", ref.ID, len(matches)))
-	}
-	return ai.PreferRoutes(matches, cfg)[0], nil
 }

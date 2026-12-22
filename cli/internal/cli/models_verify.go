@@ -36,11 +36,6 @@ var modelsVerifyCmd = &cobra.Command{
 result (pass AND fail) in the user catalog with a classified failure code, so
 "which models can this account actually use?" has a durable answer.
 
-This is the check that catches AWS's staged frontier-model rollout: Bedrock can
-list a model as available (and the console can show access as granted) while
-bedrock-runtime still returns 403 for your account. Only a real invoke probe
-detects that; availability APIs cannot be trusted for it.
-
 Candidates default to the curated recommended models plus your active models,
 restricted to providers whose credentials resolve. Narrow with --provider /
 --vendor / --recommended, broaden with --all, or name explicit model IDs.
@@ -51,11 +46,11 @@ Probes cost fractions of a cent; a cost preview gates the run.`,
 }
 
 func init() {
-	modelsVerifyCmd.Flags().StringVar(&verifyProvider, "provider", "", "Restrict to one provider: gemini, bedrock, openrouter, ollama, llama-local")
-	modelsVerifyCmd.Flags().StringVar(&verifyVendor, "vendor", "", "Restrict to one vendor (e.g. anthropic, amazon, google)")
+	modelsVerifyCmd.Flags().StringVar(&verifyProvider, "provider", "", "Restrict to one provider: gemini, llama-local")
+	modelsVerifyCmd.Flags().StringVar(&verifyVendor, "vendor", "", "Restrict to one vendor (e.g. google, baai)")
 	modelsVerifyCmd.Flags().BoolVar(&verifyRecommended, "recommended", false, "Probe only the curated recommended models")
 	modelsVerifyCmd.Flags().BoolVar(&verifyAll, "all", false, "Probe every catalog model (verified + user catalog)")
-	modelsVerifyCmd.Flags().BoolVar(&verifyAllRoutes, "all-routes", false, "Probe EVERY route of each model, not just its best one (a model served on both planes or in several regions has several routes; each probe is billed)")
+	modelsVerifyCmd.Flags().BoolVar(&verifyAllRoutes, "all-routes", false, "Deprecated no-op (kept for compatibility)")
 	modelsVerifyCmd.Flags().StringVar(&verifyScope, "scope", "vault", "Catalog scope for saved results: vault or global")
 	modelsVerifyCmd.Flags().Float64Var(&verifyCostCap, "cost-cap", 0.50, "Abort if the estimated probe cost exceeds this many USD")
 	modelsVerifyCmd.Flags().BoolVar(&verifyYes, "yes", false, "Skip the interactive confirmation")
@@ -167,16 +162,11 @@ func runModelsVerify(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("estimated probe cost $%.4f exceeds --cost-cap $%.4f (%d models); narrow the set or raise the cap",
 			totalUSD, verifyCostCap, len(candidates))
 	}
-	regions := ai.ResolveBedrockRegions(v.Config.AI.Bedrock)
 	humanMode := !jsonMode && !verifyEvents
 	if humanMode {
-		fmt.Printf("Verifying %d model(s) against your account — estimated cost $%.4f\n", len(candidates), totalUSD)
+		fmt.Printf("Verifying %d model(s) against your account: estimated cost $%.4f\n", len(candidates), totalUSD)
 		if unknownPricing > 0 {
 			fmt.Printf("  note: %d model(s) have unknown pricing and are excluded from the estimate (probes are ~50 tokens each)\n", unknownPricing)
-		}
-		if len(regions) > 1 {
-			fmt.Printf("  probing across regions: %s (a refused probe retries in the next region; only a passing probe bills)\n",
-				strings.Join(regions, ", "))
 		}
 	}
 	if !verifyYes && humanMode {
@@ -201,9 +191,6 @@ func runModelsVerify(cmd *cobra.Command, args []string) error {
 	cutOff := 0 // probes interrupted by --max-duration; reported, never persisted
 	total := len(candidates)
 	startEvent := verifyEvent{Event: "start", Total: total, EstimatedUSD: totalUSD}
-	if len(regions) > 1 {
-		startEvent.Regions = regions
-	}
 	emitVerifyEvent(enc, startEvent)
 	// --max-duration is the runaway wall clock for the WHOLE run, the missing
 	// cost half of the timeout principle: individual probes keep their
@@ -219,7 +206,7 @@ func runModelsVerify(cmd *cobra.Command, args []string) error {
 		probeCtx, cancelProbes = context.WithTimeout(ctx, verifyMaxDuration)
 		defer cancelProbes()
 	}
-	probeModelsConcurrentlyRegions(probeCtx, v.Config.AI, v.Root, candidates, regions, func(n int, m ai.ModelInfo, result *ai.TestProbeResult, err error) {
+	probeModelsConcurrently(probeCtx, v.Config.AI, v.Root, candidates, func(n int, m ai.ModelInfo, result *ai.TestProbeResult, err error) {
 		if err != nil {
 			// Hard errors (cannot infer provider etc.) become synthetic failed
 			// results so the report stays complete.
@@ -265,11 +252,7 @@ func runModelsVerify(cmd *cobra.Command, args []string) error {
 		emitVerifyEvent(enc, verifyEvent{Event: "result", N: n, Total: total, Result: result})
 		if humanMode {
 			if result.OK {
-				regionNote := ""
-				if result.Region != "" && result.Region != regions[0] {
-					regionNote = fmt.Sprintf("  [%s]", result.Region)
-				}
-				fmt.Printf("[%d/%d] PASS  %s  (%s)%s\n", n, total, result.ModelID, result.Latency, regionNote)
+				fmt.Printf("[%d/%d] PASS  %s  (%s)\n", n, total, result.ModelID, result.Latency)
 			} else {
 				code := string(result.Code)
 				if code == "" {
@@ -344,28 +327,8 @@ func runModelsVerify(cmd *cobra.Command, args []string) error {
 // lands on the endpoint the user actually depends on. A model whose best
 // route fails is exactly the case --all-routes exists for.
 func bestRoutePerModel(rows []ai.ModelInfo, cfg ai.AIConfig) []ai.ModelInfo {
-	if verifyAllRoutes {
-		return rows
-	}
-	byModel := map[string][]ai.ModelInfo{}
-	order := []string{}
-	for _, m := range rows {
-		k := m.Provider + "\x00" + m.ID
-		if _, seen := byModel[k]; !seen {
-			order = append(order, k)
-		}
-		byModel[k] = append(byModel[k], m)
-	}
-	out := make([]ai.ModelInfo, 0, len(order))
-	for _, k := range order {
-		group := byModel[k]
-		if len(group) == 1 {
-			out = append(out, group[0])
-			continue
-		}
-		out = append(out, ai.PreferRoutes(group, cfg)[0])
-	}
-	return out
+	_ = cfg
+	return rows
 }
 
 func verifyCandidates(ctx context.Context, cfg ai.AIConfig, vaultRoot string, args []string) ([]ai.ModelInfo, error) {
@@ -386,18 +349,9 @@ func verifyCandidates(ctx context.Context, cfg ai.AIConfig, vaultRoot string, ar
 	if len(args) > 0 {
 		var out []ai.ModelInfo
 		for _, id := range args {
-			// Accept the canonical route form, so ONE endpoint of a
-			// multi-route model can be verified. Without this, a route string
-			// fell through to the synthesized-candidate branch below, where
-			// InferProvider reads the '/' in `id@plane/region` as an
-			// OpenRouter id and probes a model that does not exist. The
-			// `discover --add` duplicate hint emits exactly that string.
-			ref, err := ai.ParseRouteRef(id)
+			ref, err := parseModelRef(id, verifyProvider)
 			if err != nil {
 				return nil, err
-			}
-			if verifyProvider != "" {
-				ref.Provider = verifyProvider
 			}
 			var matched []ai.ModelInfo
 			for _, m := range catalog {
@@ -406,10 +360,7 @@ func verifyCandidates(ctx context.Context, cfg ai.AIConfig, vaultRoot string, ar
 				}
 			}
 			if len(matched) > 0 {
-				// Several routes of one model: probe the best unless the
-				// caller asked for all of them. An explicit route argument
-				// narrows to one by construction.
-				out = append(out, bestRoutePerModel(matched, cfg)...)
+				out = append(out, matched...)
 				continue
 			}
 			provider := ref.Provider
@@ -417,11 +368,11 @@ func verifyCandidates(ctx context.Context, cfg ai.AIConfig, vaultRoot string, ar
 				provider = ai.InferProvider(ref.ID)
 			}
 			if provider == "" {
-				return nil, fmt.Errorf("cannot infer provider for %q — pass --provider", id)
+				return nil, fmt.Errorf("cannot infer provider for %q; pass --provider", id)
 			}
 			out = append(out, ai.ModelInfo{
 				ID: ref.ID, Provider: provider, Type: ai.InferModelType(ref.ID),
-				Plane: ref.Plane, Region: ref.Region, Compatible: true,
+				Compatible: true,
 			})
 		}
 		return skipUnprobeable(out), nil

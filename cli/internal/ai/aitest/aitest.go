@@ -18,5 +18,5 @@ import (
 // package exercise a retry-counting call site without reaching a provider, which
 // the no-mocks policy would otherwise leave untestable.
 func RecordRetry(ctx context.Context, maxAttempts int) {
-	ai.RetryCounterFrom(ctx).Record("Bedrock throttled", maxAttempts)
+	ai.RetryCounterFrom(ctx).Record("Gemini throttled", maxAttempts)
 }

@@ -650,9 +650,6 @@ struct HomeView: View {
                 embedModel: HomeAI.embedModel,
                 genModel: HomeAI.genModel,
                 dims: HomeAI.dims,
-                bedrockProfile: "",
-                bedrockRegion: "",
-                openrouterKey: "",
                 geminiProject: "",
                 geminiLocation: "",
                 geminiKey: ""

@@ -40,7 +40,7 @@ Two takeaways:
 
 ## Re-running
 
-The experiment is double-gated (it makes many paid Bedrock calls), so a normal `go test` skips it:
+The experiment is double-gated (it makes many paid AI provider calls; the historical run above predated the move from Bedrock to Google Gemini and Local Gemma), so a normal `go test` skips it:
 
 ```bash
 RUN_POLISH_EVAL=1 POLISH_EVAL_RUNS=5 \

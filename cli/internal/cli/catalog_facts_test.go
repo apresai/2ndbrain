@@ -42,7 +42,7 @@ func mergedContextLen(t *testing.T, vaultRoot, modelID string) int {
 		t.Fatalf("decode models list --json: %v\n%s", err, out)
 	}
 	for _, m := range rows {
-		if m.Provider == "bedrock" && m.ID == modelID {
+		if (m.Provider == "gemini" || m.Provider == "llama-local" || m.Provider == "bedrock") && m.ID == modelID {
 			return m.ContextLen
 		}
 	}
@@ -56,20 +56,19 @@ func mergedContextLen(t *testing.T, vaultRoot, modelID string) int {
 // and prices into the user file as if the user had typed them.
 func TestCatalogEntryFromTestResultFailBranchCarriesNoBuiltinFacts(t *testing.T) {
 	setupModelsAddHome(t)
-	builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+	builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 	if builtin == nil {
-		t.Fatalf("%s is not in the builtin catalog; this test cannot detect mirroring without it", novaEmbeddingID)
+		t.Fatal("gemini-embedding-2 is not in the builtin catalog; this test cannot detect mirroring without it")
 	}
 	if builtin.ContextLen == 0 || builtin.Name == "" {
-		t.Fatalf("the builtin %s row no longer carries the facts this test watches: %+v", novaEmbeddingID, builtin)
+		t.Fatalf("the builtin gemini-embedding-2 row no longer carries the facts this test watches: %+v", builtin)
 	}
 
 	fail := &ai.TestProbeResult{
-		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
+		ModelID: "gemini-embedding-2", Provider: "gemini", Type: "embedding",
 		OK: false, Detail: "denied", Code: ai.TestErrAccessDenied,
 	}
-	got := catalogEntryFromTestResult(context.Background(), ai.AIConfig{Provider: "bedrock"}, "", fail)
+	got := catalogEntryFromTestResult(context.Background(), ai.AIConfig{Provider: "gemini"}, "", fail)
 
 	if got.ContextLen != 0 {
 		t.Errorf("ContextLen = %d, want 0: a failing probe copied the builtin's context length", got.ContextLen)
@@ -86,12 +85,8 @@ func TestCatalogEntryFromTestResultFailBranchCarriesNoBuiltinFacts(t *testing.T)
 	if got.Notes != "" || got.Recommended || got.ConfigHint != "" {
 		t.Errorf("notes/curation carried: notes=%q recommended=%v config_hint=%q", got.Notes, got.Recommended, got.ConfigHint)
 	}
-	// The verdict itself still lands, on the route that was actually probed.
 	if got.TestErrorCode != string(ai.TestErrAccessDenied) {
 		t.Errorf("TestErrorCode = %q, want %q", got.TestErrorCode, ai.TestErrAccessDenied)
-	}
-	if got.Plane != ai.PlaneClassic || got.Region != "us-east-1" {
-		t.Errorf("route lost: plane=%q region=%q", got.Plane, got.Region)
 	}
 }
 
@@ -134,7 +129,6 @@ func TestModelsAddStampsTypedFactsAndAProbeSaveKeepsThem(t *testing.T) {
 
 	saveProbeVerdict(t, ai.ScopeVault, root, &ai.TestProbeResult{
 		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
 		OK: true, Detail: "dims=1024",
 	})
 
@@ -158,7 +152,6 @@ func TestProbeSaveKeepsAStampedFactOnTheProbedRoute(t *testing.T) {
 
 	if err := ai.SaveUserCatalogEntry(ai.ScopeVault, root, ai.ModelInfo{
 		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
 		ContextLen: 4096, AuthoredFacts: []string{ai.FactContextLen},
 	}); err != nil {
 		t.Fatalf("seed stamped row: %v", err)
@@ -166,12 +159,11 @@ func TestProbeSaveKeepsAStampedFactOnTheProbedRoute(t *testing.T) {
 
 	saveProbeVerdict(t, ai.ScopeVault, root, &ai.TestProbeResult{
 		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
 		OK: true, Detail: "dims=1024",
 	})
 
 	stored, ok := ai.UserCatalogEntry(ai.ScopeVault, root, ai.RouteKey{
-		Provider: "bedrock", ID: novaEmbeddingID, Plane: ai.PlaneClassic, Region: "us-east-1",
+		Provider: "bedrock", ID: novaEmbeddingID,
 	})
 	if !ok {
 		t.Fatal("the probe save wrote no row for the probed route")
@@ -195,33 +187,29 @@ func TestProbeSaveKeepsAStampedFactOnTheProbedRoute(t *testing.T) {
 // read side to keep healing.
 func TestProbeSaveDropsAnUnstampedContextLength(t *testing.T) {
 	_, root := newContractVault(t)
-	builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+	builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 	if builtin == nil || builtin.ContextLen == 0 {
-		t.Fatalf("%s has no builtin context length; this test cannot detect the self-heal", novaEmbeddingID)
+		t.Fatal("gemini-embedding-2 has no builtin context length; this test cannot detect the self-heal")
 	}
 
-	// Written as TEXT: the absence of a fact_source key is the contaminated
-	// shape, and no ModelInfo literal can express "field never written".
 	catalogPath := filepath.Join(root, ".2ndbrain", "models.yaml")
 	if err := os.WriteFile(catalogPath, []byte(
 		"version: 1\nmodels:\n"+
-			"  - id: "+novaEmbeddingID+"\n    provider: bedrock\n    type: embedding\n"+
-			"    plane: classic\n    region: us-east-1\n"+
+			"  - id: gemini-embedding-2\n    provider: gemini\n    type: embedding\n"+
 			"    context_length: 2048\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := mergedContextLen(t, root, novaEmbeddingID); got != builtin.ContextLen {
+	if got := mergedContextLen(t, root, "gemini-embedding-2"); got != builtin.ContextLen {
 		t.Fatalf("precondition: the read side should already show the builtin %d over the contaminated 2048, got %d", builtin.ContextLen, got)
 	}
 
 	saveProbeVerdict(t, ai.ScopeVault, root, &ai.TestProbeResult{
-		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
-		OK: true, Detail: "dims=1024",
+		ModelID: "gemini-embedding-2", Provider: "gemini", Type: "embedding",
+		OK: true, Detail: "dims=768",
 	})
 
 	stored, ok := ai.UserCatalogEntry(ai.ScopeVault, root, ai.RouteKey{
-		Provider: "bedrock", ID: novaEmbeddingID, Plane: ai.PlaneClassic, Region: "us-east-1",
+		Provider: "gemini", ID: "gemini-embedding-2",
 	})
 	if !ok {
 		t.Fatal("the probe save wrote no row for the probed route")
@@ -229,13 +217,11 @@ func TestProbeSaveDropsAnUnstampedContextLength(t *testing.T) {
 	if stored.ContextLen != 0 {
 		t.Errorf("stored context_length = %d, want 0: the unstamped copy must not be rewritten", stored.ContextLen)
 	}
-	// Replaced, not appended: a second row would leave the contaminated 2048 on
-	// disk, and the merged read below would pass while the file stayed dirty.
 	rows := ai.LoadUserCatalog(root)
 	if len(rows) != 1 {
 		t.Fatalf("the save appended instead of replacing: %d rows, want 1: %+v", len(rows), rows)
 	}
-	if got := mergedContextLen(t, root, novaEmbeddingID); got != builtin.ContextLen {
+	if got := mergedContextLen(t, root, "gemini-embedding-2"); got != builtin.ContextLen {
 		t.Errorf("models list context_len = %d, want the builtin %d", got, builtin.ContextLen)
 	}
 }
@@ -341,7 +327,7 @@ func mergedFact(t *testing.T, vaultRoot, modelID string) ai.ModelInfo {
 		t.Fatalf("decode models list --json: %v\n%s", err, out)
 	}
 	for _, m := range rows {
-		if m.Provider == "bedrock" && m.ID == modelID {
+		if (m.Provider == "gemini" || m.Provider == "llama-local" || m.Provider == "bedrock") && m.ID == modelID {
 			return m
 		}
 	}
@@ -358,29 +344,27 @@ func TestModelsAddAuthorsOnlyTheFactsTyped(t *testing.T) {
 	_, root := newContractVault(t)
 	resetModelsAddFlags(t)
 
-	builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+	builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 	if builtin == nil || builtin.Name == "" || builtin.Dimensions == 0 {
-		t.Fatalf("the builtin %s row no longer carries the facts this test watches", novaEmbeddingID)
+		t.Fatal("the builtin gemini-embedding-2 row no longer carries the facts this test watches")
 	}
 
-	// The contaminated stored row: a stale name and dimensions an older save
-	// copied off the builtin, with no provenance.
 	if err := os.WriteFile(filepath.Join(root, ".2ndbrain", "models.yaml"), []byte(
 		"version: 1\nmodels:\n"+
-			"  - id: "+novaEmbeddingID+"\n    provider: bedrock\n    type: embedding\n"+
-			"    name: Nova (stale copy)\n    dimensions: 384\n"), 0o644); err != nil {
+			"  - id: gemini-embedding-2\n    provider: gemini\n    type: embedding\n"+
+			"    name: Gemini (stale copy)\n    dimensions: 384\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := runCLIArgs(t, root, "models", "add", novaEmbeddingID,
-		"--provider", "bedrock", "--type", "embedding",
+	if _, err := runCLIArgs(t, root, "models", "add", "gemini-embedding-2",
+		"--provider", "gemini", "--type", "embedding",
 		"--context-length", "4096", "--scope", "vault"); err != nil {
 		t.Fatalf("models add: %v", err)
 	}
 
 	var found bool
 	for _, m := range ai.LoadUserCatalog(root) {
-		if m.ID != novaEmbeddingID {
+		if m.ID != "gemini-embedding-2" {
 			continue
 		}
 		found = true
@@ -398,7 +382,7 @@ func TestModelsAddAuthorsOnlyTheFactsTyped(t *testing.T) {
 		t.Fatal("models add wrote no row for the model")
 	}
 
-	merged := mergedFact(t, root, novaEmbeddingID)
+	merged := mergedFact(t, root, "gemini-embedding-2")
 	if merged.ContextLen != 4096 {
 		t.Errorf("models list context_length = %d, want the typed 4096", merged.ContextLen)
 	}
@@ -450,7 +434,6 @@ func TestModelsAddKeepsANonBuiltinModelsFactsThroughAddAndProbe(t *testing.T) {
 
 	saveProbeVerdict(t, ai.ScopeVault, root, &ai.TestProbeResult{
 		ModelID: id, Provider: "bedrock", Type: "generation",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
 		OK: true, Detail: "ok",
 	})
 	if got := mergedFact(t, root, id); got.Name != "My Model" {
@@ -465,13 +448,13 @@ func TestModelsAddKeepsANonBuiltinModelsFactsThroughAddAndProbe(t *testing.T) {
 func TestAuthoredFactPrefersTheVaultScope(t *testing.T) {
 	_, root := newContractVault(t)
 	if err := ai.SaveUserCatalogEntry(ai.ScopeGlobal, "", ai.ModelInfo{
-		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding", Plane: ai.PlaneClassic,
+		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
 		ContextLen: 1111, AuthoredFacts: []string{ai.FactContextLen},
 	}); err != nil {
 		t.Fatalf("seed global: %v", err)
 	}
 	if err := ai.SaveUserCatalogEntry(ai.ScopeVault, root, ai.ModelInfo{
-		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding", Plane: ai.PlaneClassic,
+		ID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
 		ContextLen: 2222, AuthoredFacts: []string{ai.FactContextLen},
 	}); err != nil {
 		t.Fatalf("seed vault: %v", err)
@@ -505,24 +488,20 @@ func saveVerifyVerdict(t *testing.T, scope ai.UserCatalogScope, vaultRoot string
 // downstream can undo it either, because preserveUserFacts only ever SETS.
 func TestVerifySaveNeverWritesABuiltinContextLength(t *testing.T) {
 	_, root := newContractVault(t)
-	builtin := findBuiltinModel("bedrock", novaEmbeddingID)
+	builtin := findBuiltinModel("gemini", "gemini-embedding-2")
 	if builtin == nil || builtin.ContextLen == 0 {
-		t.Fatalf("the builtin %s row no longer declares a context length", novaEmbeddingID)
+		t.Fatal("the builtin gemini-embedding-2 row no longer declares a context length")
 	}
 
-	// The candidate `models verify` iterates is a merged row, so it carries the
-	// builtin's facts.
 	candidate := *builtin
-	candidate.Plane, candidate.Region = ai.PlaneClassic, "us-east-1"
 
 	saveVerifyVerdict(t, ai.ScopeVault, root, candidate, &ai.TestProbeResult{
-		ModelID: novaEmbeddingID, Provider: "bedrock", Type: "embedding",
-		Plane: ai.PlaneClassic, Region: "us-east-1",
-		OK: true, Detail: "dims=1024",
+		ModelID: "gemini-embedding-2", Provider: "gemini", Type: "embedding",
+		OK: true, Detail: "dims=768",
 	})
 
 	stored, ok := ai.UserCatalogEntry(ai.ScopeVault, root, ai.RouteKey{
-		Provider: "bedrock", ID: novaEmbeddingID, Plane: ai.PlaneClassic, Region: "us-east-1",
+		Provider: "gemini", ID: "gemini-embedding-2",
 	})
 	if !ok {
 		t.Fatal("the verify save wrote no row for the probed route")
@@ -533,9 +512,7 @@ func TestVerifySaveNeverWritesABuiltinContextLength(t *testing.T) {
 	if stored.Name != "" || stored.Dimensions != 0 {
 		t.Errorf("other builtin facts were mirrored too: name=%q dimensions=%d", stored.Name, stored.Dimensions)
 	}
-	// The merged view still shows the builtin's value, which is the point of
-	// not persisting it.
-	if got := mergedFact(t, root, novaEmbeddingID); got.ContextLen != builtin.ContextLen {
+	if got := mergedFact(t, root, "gemini-embedding-2"); got.ContextLen != builtin.ContextLen {
 		t.Errorf("models list context_length = %d, want the builtin's %d", got.ContextLen, builtin.ContextLen)
 	}
 }
@@ -551,19 +528,17 @@ func TestVerifySaveKeepsADiscoveredModelsContextLength(t *testing.T) {
 	}
 
 	candidate := ai.ModelInfo{
-		ID: id, Provider: "bedrock", Type: "generation",
-		Plane: ai.PlaneMantle, Region: "us-west-2",
-		InvokeStrategy: ai.StrategyBedrockMantleResponses,
+		ID: id, Provider: "gemini", Type: "generation",
+		InvokeStrategy: ai.StrategyLlamaChat,
 		ContextLen:     128000,
 	}
 	saveVerifyVerdict(t, ai.ScopeVault, root, candidate, &ai.TestProbeResult{
-		ModelID: id, Provider: "bedrock", Type: "generation",
-		Plane: ai.PlaneMantle, Region: "us-west-2",
+		ModelID: id, Provider: "gemini", Type: "generation",
 		OK: true, Detail: "ok",
 	})
 
 	stored, ok := ai.UserCatalogEntry(ai.ScopeVault, root, ai.RouteKey{
-		Provider: "bedrock", ID: id, Plane: ai.PlaneMantle, Region: "us-west-2",
+		Provider: "gemini", ID: id,
 	})
 	if !ok {
 		t.Fatal("the verify save wrote no row for the probed route")
@@ -571,7 +546,7 @@ func TestVerifySaveKeepsADiscoveredModelsContextLength(t *testing.T) {
 	if stored.ContextLen != 128000 {
 		t.Errorf("stored context_length = %d, want the discovery hint's 128000: nothing else knows it", stored.ContextLen)
 	}
-	if stored.InvokeStrategy != ai.StrategyBedrockMantleResponses {
+	if stored.InvokeStrategy != ai.StrategyLlamaChat {
 		t.Errorf("the routing hint itself stopped being adopted: invoke_strategy = %q", stored.InvokeStrategy)
 	}
 }

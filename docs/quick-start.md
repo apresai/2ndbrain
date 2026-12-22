@@ -10,9 +10,7 @@ Get from zero to asking your Obsidian vault questions in about ten minutes. This
 - [Obsidian](https://obsidian.md) with a vault you already use (a brand-new vault works too)
 - For AI features, one of:
   - Google Gemini credentials (the native default provider) via `GEMINI_API_KEY` (BYOK) or Vertex AI on your GCP project with Google ADC (BYOP), or
-  - AWS credentials with Bedrock model access, or
-  - [Ollama](https://ollama.com) for fully local AI, or
-  - an OpenRouter API key
+  - Local Gemma (`llama-local`, on-device bundled `llama.cpp` Metal runtime) for fully offline AI
 
 You can skip the AI provider at first: indexing and BM25 keyword search work without one.
 
@@ -99,9 +97,8 @@ The wizard detects your credentials and walks you through provider and model cho
 Notes:
 
 - The dashboard's AI card does the same thing graphically, with a readiness dot, a Test button, and an API key / project configuration field in **Settings (Cmd+,)**.
-- For AWS Bedrock: configure bearer token (`config bedrock` / `2nb config set-key bedrock`) or AWS SSO profile (`2nb config set ai.bedrock.profile my-profile`).
-- For fully local AI: `2nb ai local` checks Ollama readiness, then `2nb ai setup` and pick Ollama.
-- Bedrock, Ollama, and OpenRouter are supported alternative providers.
+- For fully offline on-device AI: run `2nb ai setup` and pick `llama-local` (or pull weights with `2nb ai engine pull embeddinggemma-2 gemma4-e2b`).
+- Supported providers are Google Gemini (`gemini`) and Local Gemma (`llama-local`). Legacy providers (`bedrock`, `openrouter`, `ollama`) have been removed and return a migration error if present in `config.yaml`.
 
 Check status any time:
 

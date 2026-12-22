@@ -27,9 +27,8 @@ func NewRegistry() *Registry {
 
 // NoteUnavailable records why a provider could not register, so later
 // Embedder/Generator/Reranker lookups wrap the cause instead of returning a
-// bare "not registered". InitBedrock uses this for an *UnroutedSlotError.
-// Register* clears the note: the MCP server is long-lived and a stale cause
-// must not outlive the config fix that resolved it.
+// bare "not registered". Register* clears the note: the MCP server is
+// long-lived and a stale cause must not outlive the config fix that resolved it.
 func (r *Registry) NoteUnavailable(name string, err error) {
 	if r == nil || name == "" || err == nil {
 		return

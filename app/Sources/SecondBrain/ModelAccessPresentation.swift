@@ -7,9 +7,9 @@ import Foundation
 enum ModelAccessPresentation {
     struct Guidance: Equatable {
         /// What the guidance's action button does: open an external URL (the
-        /// AWS console for a classic access denial) or land on the Settings
+        /// Vertex AI console for a permission denial) or land on the Settings
         /// window's AI tab (the fix surface for bad credentials). An enum
-        /// rather than a bare URL so an in-app destination is expressible —
+        /// rather than a bare URL so an in-app destination is expressible:
         /// the bad_credentials case used to leave the action slot empty
         /// because "open Settings on the AI tab" had no representation.
         enum Action: Equatable {
@@ -34,14 +34,11 @@ enum ModelAccessPresentation {
     /// wins as the advice text when present; note the catalog persists only
     /// the code (not the remediation), so persistent surfaces like the
     /// picker callout use the local fallback text while transient probe
-    /// results carry the CLI's own wording. `region` scopes the AWS console
-    /// link. `strategy` is the model's invoke strategy: a mantle-plane model
-    /// (`bedrock_mantle_responses`) is entitled per-account via AWS Sales and
-    /// is invisible to the Bedrock console's Model-access page, so the console
-    /// link is suppressed for it (it can't unblock the model).
+    /// results carry the CLI's own wording. `region` scopes the Vertex AI
+    /// console link when passed a GCP project ID. `strategy` is retained for
+    /// call-site compatibility.
     static func guidance(code: String?, provider: String, remediation: String? = nil, region: String? = nil, strategy: String? = nil) -> Guidance? {
         guard let code, !code.isEmpty, code != "unknown" else { return nil }
-        let isMantle = strategy == "bedrock_mantle_responses"
         let advice: String
         var actionLabel: String?
         var action: Guidance.Action?
@@ -51,14 +48,8 @@ enum ModelAccessPresentation {
                 advice = remediation ?? "Your Google Cloud project or account lacks permission for this model. Ensure the Vertex AI API (aiplatform.googleapis.com) is enabled and your account has roles/aiplatform.user, or configure a Gemini API key (BYOK)."
                 actionLabel = "Open Vertex AI console"
                 action = .url(vertexAIConsoleURL(project: region))
-            } else if isMantle {
-                advice = remediation ?? "Your account isn't entitled to this model on the Bedrock mantle plane. This is AWS's staged, per-account rollout, not a problem with 2nb or your credentials, and your other models still work. Request access by contacting AWS Sales; the Bedrock console's Model access page does not govern mantle models."
             } else {
-                advice = remediation ?? "Your account can't invoke this model yet. For Bedrock, request access under Model access in the AWS console; newer frontier models can stay gated by AWS's staged rollout even when the console shows access as granted."
-                if provider == "bedrock", let url = bedrockConsoleURL(region: region) {
-                    actionLabel = "Open AWS console"
-                    action = .url(url)
-                }
+                advice = remediation ?? "Your account cannot invoke this model yet. Check permissions for \(ProviderDisplay.name(provider))."
             }
             return Guidance(badge: "no access", title: "This account can't invoke the model", advice: advice, actionLabel: actionLabel, action: action)
         case "bad_credentials":
@@ -98,19 +89,6 @@ enum ModelAccessPresentation {
         guard let err = testError, !err.isEmpty else { return nil }
         if let g = guidance(code: testErrorCode, provider: provider) { return g.badge }
         return "failed"
-    }
-
-    /// The Bedrock Model-access console page, region-scoped when known.
-    /// The region interpolates into the URL HOST, so anything that isn't a
-    /// plain AWS region token falls back to the regionless console URL: a
-    /// hostile value in a shared vault's config.yaml must never turn the
-    /// "Open AWS console" link into an open redirect.
-    static func bedrockConsoleURL(region: String?) -> URL? {
-        if let region, !region.isEmpty,
-           region.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil {
-            return URL(string: "https://\(region).console.aws.amazon.com/bedrock/home?region=\(region)#/modelaccess")
-        }
-        return URL(string: "https://console.aws.amazon.com/bedrock/home#/modelaccess")
     }
 
     /// The Google Cloud Vertex AI console page, project-scoped when known.

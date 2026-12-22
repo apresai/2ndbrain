@@ -1,6 +1,9 @@
 # ADR 0002: Model identity is a route, `(provider, id, plane, region)`
 
-**Status:** accepted, 2026-08-26
+> [!WARNING]
+> **Status: Superseded.** AWS Bedrock, dual-plane model routes (`classic` / `mantle`), OpenRouter, and Ollama were removed in favor of **Google Gemini** (Developer API + Vertex AI) and **Local Gemma** (`llama-local` on-device bundled `llama.cpp` Metal engine). `RouteKey` is now a minimal `{Provider, ID}` pair. This ADR is retained as a historical record so relative links stay valid.
+
+**Original status:** accepted, 2026-08-26 (superseded on removal of Bedrock and dual-plane routes)
 
 ## Context
 

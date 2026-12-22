@@ -24,9 +24,8 @@ const llamaProviderName = "llama-local"
 // unset on the llama-local provider.
 const DefaultLlamaEmbedModel = llama.DefaultEmbedModelID
 
-// DefaultLlamaRerankModel is the local cross-encoder used when ai.rerank.model
-// is unset on the llama-local provider (the global DefaultRerankModel is the
-// Bedrock Cohere id, which llama-server cannot serve).
+// DefaultLlamaRerankModel is the local cross-encoder rerank model id used when
+// ai.rerank.model is unset on the llama-local provider.
 const DefaultLlamaRerankModel = "bge-reranker-v2-m3"
 
 // The llama-local provider drives a local llama.cpp `llama-server` over its
@@ -264,8 +263,25 @@ type llamaPostError struct {
 func (e *llamaPostError) Error() string { return e.err.Error() }
 func (e *llamaPostError) Unwrap() error { return e.err }
 
+type llamaEmbedRequest struct {
+	Model string   `json:"model"`
+	Input []string `json:"input"`
+}
+
+type llamaEmbedResponse struct {
+	Data []struct {
+		Embedding []float32 `json:"embedding"`
+		Index     int       `json:"index"`
+	} `json:"data"`
+}
+
+type llamaChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
 func (e *LlamaEmbedder) embedBatch(ctx context.Context, embedURL string, batch []string, dst [][]float32) error {
-	reqBody, err := json.Marshal(orEmbedRequest{Model: e.model, Input: batch})
+	reqBody, err := json.Marshal(llamaEmbedRequest{Model: e.model, Input: batch})
 	if err != nil {
 		return fmt.Errorf("marshal embed request: %w", err)
 	}
@@ -274,7 +290,7 @@ func (e *LlamaEmbedder) embedBatch(ctx context.Context, embedURL string, batch [
 		return &llamaPostError{err: err}
 	}
 
-	var resp orEmbedResponse
+	var resp llamaEmbedResponse
 	if err := json.Unmarshal(respBody, &resp); err != nil {
 		return fmt.Errorf("unmarshal embed response: %w", err)
 	}
@@ -435,10 +451,10 @@ func (g *LlamaGenerator) Available(ctx context.Context) bool {
 }
 
 type llamaChatRequest struct {
-	Model       string      `json:"model"`
-	MaxTokens   int         `json:"max_tokens,omitempty"`
-	Temperature *float64    `json:"temperature,omitempty"`
-	Messages    []orMessage `json:"messages"`
+	Model       string             `json:"model"`
+	MaxTokens   int                `json:"max_tokens,omitempty"`
+	Temperature *float64           `json:"temperature,omitempty"`
+	Messages    []llamaChatMessage `json:"messages"`
 }
 
 type llamaChatResponse struct {
@@ -475,11 +491,11 @@ func (g *LlamaGenerator) generate(ctx context.Context, prompt string, opts GenOp
 	if maxTokens == 0 {
 		maxTokens = 1024
 	}
-	messages := make([]orMessage, 0, 2)
+	messages := make([]llamaChatMessage, 0, 2)
 	if opts.SystemPrompt != "" {
-		messages = append(messages, orMessage{Role: "system", Content: opts.SystemPrompt})
+		messages = append(messages, llamaChatMessage{Role: "system", Content: opts.SystemPrompt})
 	}
-	messages = append(messages, orMessage{Role: "user", Content: prompt})
+	messages = append(messages, llamaChatMessage{Role: "user", Content: prompt})
 
 	reqBody, err := json.Marshal(llamaChatRequest{
 		Model:       g.model,
@@ -528,7 +544,7 @@ func (g *LlamaGenerator) ListModels(_ context.Context) ([]ModelInfo, error) {
 // LlamaReranker implements ai.RerankProvider against llama-server /v1/rerank (a
 // server started with --reranking --pooling rank). A cross-encoder scores the
 // query and each document jointly, so it consumes raw text (decoupled from the
-// embedder). It is the LOCAL counterpart to BedrockReranker; internal/retrieve
+// embedder). internal/retrieve
 // resolves it from the active provider, so it only runs when the vault is on the
 // llama-local provider with ai.rerank.enabled.
 type LlamaReranker struct {
@@ -639,8 +655,7 @@ func (r *LlamaReranker) Rerank(ctx context.Context, query string, docs []string,
 var _ RerankProvider = (*LlamaReranker)(nil)
 
 // llamaRerankModel resolves the local rerank model: the configured id, else the
-// local default (never the Bedrock DefaultRerankModel, which llama-server can't
-// serve).
+// local default.
 func llamaRerankModel(aiCfg AIConfig) string {
 	if aiCfg.Rerank.Model != "" {
 		return aiCfg.Rerank.Model
@@ -672,8 +687,7 @@ func InitLlama(_ context.Context, reg *Registry, cfg LlamaConfig, aiCfg AIConfig
 	reg.RegisterGenerator(llamaProviderName, generator)
 
 	// Register the local reranker only when reranking is enabled and routed to
-	// llama-local, mirroring InitBedrock. Default to the local cross-encoder,
-	// not the shared DefaultRerankModel (a Bedrock id).
+	// llama-local.
 	if aiCfg.RerankEnabled() {
 		if rp := aiCfg.EffectiveRerankProvider(); rp == "" || rp == llamaProviderName {
 			reg.RegisterReranker(llamaProviderName, NewLlamaReranker(llamaRerankModel(aiCfg), cfg.RerankEndpoint))

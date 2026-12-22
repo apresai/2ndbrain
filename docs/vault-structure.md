@@ -33,20 +33,16 @@ my-vault/
 name: my-vault
 version: "1"
 ai:
-  provider: bedrock
-  embedding_model: amazon.nova-2-multimodal-embeddings-v1:0
-  generation_model: us.anthropic.claude-haiku-4-5-20251001-v1:0
-  dimensions: 1024
+  provider: gemini
+  embedding_model: gemini-embedding-2
+  generation_model: gemini-4-hydrogen
+  dimensions: 768
   similarity_threshold: 0
-  ollama:
-    endpoint: http://localhost:11434
-    disabled: true       # Ollama is opt-in; the setup wizard enables it
-  bedrock:
-    profile: default
-    region: us-east-1
-  openrouter:
-    api_key_env: OPENROUTER_API_KEY
-    disabled: true       # OpenRouter is opt-in
+  gemini:
+    project: ""          # optional: set to enable Vertex AI backend (BYOP)
+    location: us-central1
+  llama:
+    disabled: true       # Local Gemma (llama-local) is opt-in; ai setup enables it
 ```
 
 ## Frontmatter Format

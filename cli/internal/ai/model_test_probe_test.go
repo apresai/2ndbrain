@@ -11,26 +11,15 @@ func TestInferProvider(t *testing.T) {
 		modelID  string
 		expected string
 	}{
-		{"us.anthropic.claude-haiku-4-5-20251001-v1:0", "bedrock"},
-		{"amazon.nova-2-multimodal-embeddings-v1:0", "bedrock"},
-		{"eu.anthropic.claude-sonnet-4-20250514-v1:0", "bedrock"},
-		{"openai.gpt-5.5", "bedrock"},
-		{"xai.grok-4.3", "bedrock"},
-		{"google.gemma-3-27b-it", "bedrock"},
 		{"gemini-4-hydrogen", "gemini"},
 		{"gemini-helium", "gemini"},
 		{"gemini-4-neon", "gemini"},
 		{"gemma-4-31b-it", "gemini"},
-		{"anthropic/claude-haiku-4-5", "openrouter"},
-		{"google/gemma-4-31b-it:free", "openrouter"},
-		{"openai/gpt-4o", "openrouter"},
 		{"embeddinggemma-2", "llama-local"},
 		{"gemma4-e2b", "llama-local"},
 		{"gemma4-e4b", "llama-local"},
 		{"bge-reranker-v2-m3", "llama-local"},
-		{"gemma3:4b", "ollama"},
-		{"nomic-embed-text", "ollama"},
-		{"qwen2.5:0.5b", "ollama"},
+		{"unknown-model-id", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.modelID, func(t *testing.T) {
@@ -47,14 +36,10 @@ func TestInferModelType(t *testing.T) {
 		modelID  string
 		expected string
 	}{
-		{"amazon.nova-2-multimodal-embeddings-v1:0", "embedding"},
-		{"nomic-embed-text", "embedding"},
-		{"nvidia/llama-nemotron-embed-vl-1b-v2:free", "embedding"},
+		{"gemini-embedding-2", "embedding"},
 		{"embeddinggemma-2", "embedding"},
 		{"bge-reranker-v2-m3", "rerank"},
-		{"us.anthropic.claude-haiku-4-5-20251001-v1:0", "generation"},
-		{"google/gemma-4-31b-it:free", "generation"},
-		{"gemma3:4b", "generation"},
+		{"gemini-4-hydrogen", "generation"},
 		{"gemma4-e2b", "generation"},
 	}
 	for _, tt := range tests {
@@ -67,68 +52,12 @@ func TestInferModelType(t *testing.T) {
 	}
 }
 
-// TestProbeBudgetConstantsPinned holds the probe output budget offline where
-// plain CI always runs (the live guard, TestLiveGrok46ClassicConverse_CredGated,
-// is credential-gated and so invisible to CI). The budget is load-bearing:
-// always-reasoning models bill reasoning against the output budget (a live
-// "what is 2+2" on grok-4.6 cost 180 output tokens), so a revert toward the
-// old 32-token cap truncates mid-reasoning and fails a working model. The
-// floor is 1024, not the earlier 256: the probe measures entitlement, not
-// budget, so it needs headroom for a deeper reasoning-by-default model to
-// still emit answer text after its reasoning overhead, not just enough to
-// match one measured 180-token sample. The three values are pinned together
-// so the cost estimate can never under-report what a probe may bill and the
-// classic-plane budget can never drop below the mantle client's floor, which
-// exists for the same cause.
 func TestProbeBudgetConstantsPinned(t *testing.T) {
 	if probeGenMaxTokens < 1024 {
-		t.Errorf("probeGenMaxTokens = %d; below 1024 leaves too little headroom for a deep reasoning-by-default model to emit answer text after its reasoning overhead (measured 180 tokens for grok-4.6 on a trivial prompt, but the probe must cover models with much larger reasoning overhead too)", probeGenMaxTokens)
+		t.Errorf("probeGenMaxTokens = %d, want >= 1024", probeGenMaxTokens)
 	}
 	if got := DefaultProbeSpec(ProbeTest).OutputTokens; got != probeGenMaxTokens {
-		t.Errorf("ProbeTest cost spec OutputTokens = %d, want probeGenMaxTokens (%d); the estimate must not under-report what a probe may bill", got, probeGenMaxTokens)
-	}
-	if probeGenMaxTokens < mantleMinOutputTokens {
-		t.Errorf("probeGenMaxTokens = %d below mantleMinOutputTokens = %d; the classic probe budget must cover the same reasoning overhead the mantle floor exists for", probeGenMaxTokens, mantleMinOutputTokens)
-	}
-}
-
-func TestAssignResolvedEmbedStrategyOverridesCatalogLookup(t *testing.T) {
-	// A discovered-only id has no catalog row, so the constructor would
-	// store an empty strategy and fall through to detectEmbedFormat. The
-	// probe already resolved the candidate's InvokeStrategy; that value
-	// must win.
-	e := &BedrockEmbedder{model: "vendor.custom-embed-v9"}
-	assignResolvedEmbedStrategy(e, StrategyBedrockInvokeCohereEmbed)
-	if e.strategy != StrategyBedrockInvokeCohereEmbed {
-		t.Fatalf("strategy = %q, want the resolved Cohere embed strategy", e.strategy)
-	}
-	got := e.resolvedEmbedFormat()
-	want, ok := bedrockEmbedFormatFromStrategy(StrategyBedrockInvokeCohereEmbed)
-	if !ok {
-		t.Fatal("Cohere embed strategy should map to a format")
-	}
-	if got != want {
-		t.Errorf("resolvedEmbedFormat = %v, want %v (the resolved strategy's format, not id detection)", got, want)
-	}
-}
-
-func TestClassicRegionFanOutIgnoresSiblingMantleRow(t *testing.T) {
-	setupHome(t)
-	id := "xai.grok-4.6"
-	if err := SaveUserCatalogEntry(ScopeGlobal, "", ModelInfo{
-		ID: id, Provider: "bedrock", Type: "generation",
-		Plane: PlaneMantle, InvokeStrategy: StrategyBedrockMantleResponses,
-		Region: "us-west-2",
-	}); err != nil {
-		t.Fatal(err)
-	}
-	classic := ModelInfo{ID: id, Provider: "bedrock", Type: "generation", Plane: PlaneClassic}
-	if !usesClassicRegionFanOut(classic, "") {
-		t.Fatal("@classic candidate skipped classic region fan-out because a sibling mantle row won the plane-blind lookup")
-	}
-	mantle := ModelInfo{ID: id, Provider: "bedrock", Type: "generation", Plane: PlaneMantle}
-	if usesClassicRegionFanOut(mantle, "") {
-		t.Fatal("named mantle plane must not fan out across classic regions")
+		t.Errorf("ProbeTest cost spec OutputTokens = %d, want probeGenMaxTokens (%d)", got, probeGenMaxTokens)
 	}
 }
 
@@ -185,14 +114,14 @@ func TestResolveProbeDimensions(t *testing.T) {
 		},
 		{
 			name:     "unknown model enforces nothing",
-			cfg:      AIConfig{Provider: "ollama"},
-			provider: "ollama", modelID: "not-in-any-catalog",
+			cfg:      AIConfig{Provider: "gemini"},
+			provider: "gemini", modelID: "not-in-any-catalog",
 			wantProbe: 0, wantStrict: 0,
 		},
 		{
 			name:     "unknown model in the configured slot requests the override, enforces nothing",
-			cfg:      AIConfig{Provider: "ollama", EmbeddingModel: "not-in-any-catalog", Dimensions: 512},
-			provider: "ollama", modelID: "not-in-any-catalog",
+			cfg:      AIConfig{Provider: "gemini", EmbeddingModel: "not-in-any-catalog", Dimensions: 512},
+			provider: "gemini", modelID: "not-in-any-catalog",
 			wantProbe: 512, wantStrict: 0,
 		},
 	}
@@ -287,11 +216,11 @@ func TestValidateGenerationProbeResponse_TruncatesByRune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n := len([]rune(strings.TrimSuffix(got, "…"))); n != 80 {
+	if n := len([]rune(strings.TrimSuffix(got, "..."))); n != 80 {
 		t.Errorf("truncated to %d runes, want 80", n)
 	}
-	if !strings.HasSuffix(got, "…") {
-		t.Errorf("truncated response should end with an ellipsis: %q", got)
+	if !strings.HasSuffix(got, "...") {
+		t.Errorf("truncated response should end with ellipsis: %q", got)
 	}
 	for _, r := range got {
 		if r == '\uFFFD' {
@@ -303,9 +232,6 @@ func TestValidateGenerationProbeResponse_TruncatesByRune(t *testing.T) {
 	}
 }
 
-// A dead explicit endpoint must be dialed directly even with no cached weights,
-// and an unconfigured default must fail fast on the missing weights; both are
-// provider_unreachable, and neither may report success.
 func TestProbeLlamaLocalGuard_ExplicitEndpointDialed(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())

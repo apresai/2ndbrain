@@ -21,15 +21,6 @@ func TestDefaultAIConfig(t *testing.T) {
 	if cfg.Gemini.Location != "us-central1" {
 		t.Errorf("default location = %q, want us-central1", cfg.Gemini.Location)
 	}
-	if cfg.Bedrock.Region != "us-east-1" {
-		t.Errorf("default region = %q, want us-east-1", cfg.Bedrock.Region)
-	}
-	if cfg.Ollama.Endpoint != "http://localhost:11434" {
-		t.Errorf("default ollama endpoint = %q", cfg.Ollama.Endpoint)
-	}
-	if cfg.OpenRouter.APIKeyEnv != "OPENROUTER_API_KEY" {
-		t.Errorf("default openrouter key env = %q", cfg.OpenRouter.APIKeyEnv)
-	}
 	if cfg.EmbeddingModel != "gemini-embedding-2" {
 		t.Errorf("default embedding model = %q, want gemini-embedding-2", cfg.EmbeddingModel)
 	}
@@ -37,12 +28,15 @@ func TestDefaultAIConfig(t *testing.T) {
 		t.Errorf("default generation model = %q, want gemini-4-hydrogen", cfg.GenerationModel)
 	}
 	if cfg.SimilarityThreshold != 0 {
-		t.Errorf("default SimilarityThreshold = %v, want 0 (so the resolution chain falls through to the per-model recommendation)", cfg.SimilarityThreshold)
+		t.Errorf("default SimilarityThreshold = %v, want 0", cfg.SimilarityThreshold)
+	}
+	if DefaultRerankModel != "bge-reranker-v2-m3" {
+		t.Errorf("DefaultRerankModel = %q, want bge-reranker-v2-m3", DefaultRerankModel)
 	}
 }
 
 func TestResolveSimilarityThreshold(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	tests := []struct {
 		name       string
 		cfg        AIConfig
@@ -51,31 +45,31 @@ func TestResolveSimilarityThreshold(t *testing.T) {
 	}{
 		{
 			name:       "vault config overrides everything",
-			cfg:        AIConfig{Provider: "bedrock", EmbeddingModel: "amazon.nova-2-multimodal-embeddings-v1:0", SimilarityThreshold: 0.42},
+			cfg:        AIConfig{Provider: "gemini", EmbeddingModel: "gemini-embedding-2", SimilarityThreshold: 0.42},
 			want:       0.42,
 			wantSource: ThresholdSourceVaultConfig,
 		},
 		{
-			name:       "nova-2 catalog recommendation when config unset",
-			cfg:        AIConfig{Provider: "bedrock", EmbeddingModel: "amazon.nova-2-multimodal-embeddings-v1:0"},
-			want:       0.25,
+			name:       "gemini-embedding-2 catalog recommendation when config unset",
+			cfg:        AIConfig{Provider: "gemini", EmbeddingModel: "gemini-embedding-2"},
+			want:       0.60,
 			wantSource: ThresholdSourceModel,
 		},
 		{
 			name:       "default when model not in catalog",
-			cfg:        AIConfig{Provider: "ollama", EmbeddingModel: "some-custom-model"},
+			cfg:        AIConfig{Provider: "llama-local", EmbeddingModel: "some-custom-model"},
 			want:       DefaultSimilarityThreshold,
 			wantSource: ThresholdSourceDefault,
 		},
 		{
-			name:       "nomic uses its 0.50 recommendation",
-			cfg:        AIConfig{Provider: "ollama", EmbeddingModel: "nomic-embed-text"},
-			want:       0.50,
+			name:       "embeddinggemma-2 uses its 0.60 recommendation",
+			cfg:        AIConfig{Provider: "llama-local", EmbeddingModel: "embeddinggemma-2"},
+			want:       0.60,
 			wantSource: ThresholdSourceModel,
 		},
 		{
-			name:       "all-minilm uses its 0.35 recommendation (small-dim spread)",
-			cfg:        AIConfig{Provider: "ollama", EmbeddingModel: "all-minilm"},
+			name:       "legacy embeddinggemma-300m uses its 0.35 recommendation",
+			cfg:        AIConfig{Provider: "llama-local", EmbeddingModel: "embeddinggemma-300m"},
 			want:       0.35,
 			wantSource: ThresholdSourceModel,
 		},
@@ -103,16 +97,13 @@ func TestRecommendedSimilarityThresholdFor(t *testing.T) {
 		modelID  string
 		want     float64
 	}{
-		{"nova-2 has measured recommendation", "bedrock", "amazon.nova-2-multimodal-embeddings-v1:0", 0.25},
-		{"nemotron has estimate", "openrouter", "nvidia/llama-nemotron-embed-vl-1b-v2:free", 0.60},
-		{"nomic has estimate", "ollama", "nomic-embed-text", 0.50},
-		{"mxbai has estimate", "ollama", "mxbai-embed-large", 0.55},
-		{"all-minilm small-dim estimate", "ollama", "all-minilm", 0.35},
+		{"gemini-embedding-2 recommendation", "gemini", "gemini-embedding-2", 0.60},
+		{"gemini-embedding-001 recommendation", "gemini", "gemini-embedding-001", 0.60},
 		{"embeddinggemma-2 asymmetric default", "llama-local", "embeddinggemma-2", 0.60},
 		{"legacy embeddinggemma-300m keeps its threshold", "llama-local", "embeddinggemma-300m", 0.35},
-		{"unknown model returns zero", "bedrock", "nonexistent-model", 0},
-		{"empty provider returns zero", "", "amazon.nova-2-multimodal-embeddings-v1:0", 0},
-		{"empty model returns zero", "bedrock", "", 0},
+		{"unknown model returns zero", "gemini", "nonexistent-model", 0},
+		{"empty provider returns zero", "", "gemini-embedding-2", 0},
+		{"empty model returns zero", "gemini", "", 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -125,18 +116,16 @@ func TestRecommendedSimilarityThresholdFor(t *testing.T) {
 }
 
 func TestResolveSimilarityThresholdFull_UserCatalogOverride(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	vault := t.TempDir()
 	dot := filepath.Join(vault, dotDirName)
 	if err := os.MkdirAll(dot, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	// Calibration saved: user catalog overrides the builtin Nova-2 recommendation.
-	// The stamp is what makes it a calibration; an unstamped row is ignored.
 	entry := ModelInfo{
-		ID:                             "amazon.nova-2-multimodal-embeddings-v1:0",
-		Provider:                       "bedrock",
+		ID:                             "gemini-embedding-2",
+		Provider:                       "gemini",
 		Type:                           "embedding",
 		Tier:                           TierUserVerified,
 		RecommendedSimilarityThreshold: 0.72,
@@ -146,41 +135,34 @@ func TestResolveSimilarityThresholdFull_UserCatalogOverride(t *testing.T) {
 		t.Fatalf("save calibration: %v", err)
 	}
 
-	cfg := AIConfig{Provider: "bedrock", EmbeddingModel: "amazon.nova-2-multimodal-embeddings-v1:0"}
+	cfg := AIConfig{Provider: "gemini", EmbeddingModel: "gemini-embedding-2"}
 	got, source := cfg.ResolveSimilarityThresholdFull(vault)
 	if got != 0.72 {
-		t.Errorf("threshold = %v, want 0.72 (user calibration should override builtin 0.25)", got)
+		t.Errorf("threshold = %v, want 0.72", got)
 	}
 	if source != ThresholdSourceUserCalibration {
 		t.Errorf("source = %q, want %q", source, ThresholdSourceUserCalibration)
 	}
 
-	// With explicit vault config, that wins over the user catalog.
 	cfg.SimilarityThreshold = 0.50
 	got, source = cfg.ResolveSimilarityThresholdFull(vault)
 	if got != 0.50 || source != ThresholdSourceVaultConfig {
 		t.Errorf("vault config should beat user catalog: got (%v, %q), want (0.50, %q)", got, source, ThresholdSourceVaultConfig)
 	}
 
-	// No user entry for a different model — falls through to builtin.
-	cfg2 := AIConfig{Provider: "ollama", EmbeddingModel: "nomic-embed-text"}
+	cfg2 := AIConfig{Provider: "llama-local", EmbeddingModel: "embeddinggemma-300m"}
 	got, source = cfg2.ResolveSimilarityThresholdFull(vault)
-	if got != 0.50 || source != ThresholdSourceModel {
-		t.Errorf("other model should use builtin recommendation: got (%v, %q), want (0.50, %q)", got, source, ThresholdSourceModel)
+	if got != 0.35 || source != ThresholdSourceModel {
+		t.Errorf("other model should use builtin recommendation: got (%v, %q), want (0.35, %q)", got, source, ThresholdSourceModel)
 	}
 
-	// Empty vaultRoot bypasses user-catalog lookup entirely.
-	cfg3 := AIConfig{Provider: "bedrock", EmbeddingModel: "amazon.nova-2-multimodal-embeddings-v1:0"}
+	cfg3 := AIConfig{Provider: "gemini", EmbeddingModel: "gemini-embedding-2"}
 	got, source = cfg3.ResolveSimilarityThresholdFull("")
-	if got != 0.25 || source != ThresholdSourceModel {
-		t.Errorf("empty vaultRoot should skip user catalog: got (%v, %q), want (0.25, %q)", got, source, ThresholdSourceModel)
+	if got != 0.60 || source != ThresholdSourceModel {
+		t.Errorf("empty vaultRoot should skip user catalog: got (%v, %q), want (0.60, %q)", got, source, ThresholdSourceModel)
 	}
 }
 
-// writeVaultCatalogYAML drops a literal models.yaml into a vault's sidecar.
-// The rows are written as TEXT on purpose: provenance is decided from what is
-// stored on disk, and a row written before ThresholdSource existed simply has
-// no threshold_source key, which no ModelInfo literal can express.
 func writeVaultCatalogYAML(t *testing.T, vaultRoot, body string) {
 	t.Helper()
 	dir := filepath.Join(vaultRoot, dotDirName)
@@ -192,18 +174,10 @@ func writeVaultCatalogYAML(t *testing.T, vaultRoot, body string) {
 	}
 }
 
-// A user-catalog threshold is a CALIBRATION only when it carries the stamp.
-// Eight save paths seeded their row from the builtin-merged catalog, so the
-// builtin's own number got written into the user file and every vault on the
-// machine then reported "user calibration" for a value nobody measured. The
-// value-comparison heuristic that used to rescue pre-stamp calibrations is
-// gone: it read a mirror of a RETIRED builtin (0.65, which 2nb itself
-// recommended for Nova until June 2026) as a calibration 2.6x the current
-// recommendation, which rejects every real match on an asymmetric embedding.
 func TestResolveSimilarityThresholdFull_OnlyAStampIsACalibration(t *testing.T) {
 	setupHome(t)
-	const nova = "amazon.nova-2-multimodal-embeddings-v1:0"
-	cfg := AIConfig{Provider: "bedrock", EmbeddingModel: nova}
+	const id = "gemini-embedding-2"
+	cfg := AIConfig{Provider: "gemini", EmbeddingModel: id}
 
 	cases := []struct {
 		name       string
@@ -212,35 +186,21 @@ func TestResolveSimilarityThresholdFull_OnlyAStampIsACalibration(t *testing.T) {
 		wantSource ResolvedThresholdSource
 	}{
 		{
-			// The contaminated shape: unstamped, and exactly the builtin value.
 			name:       "unstamped mirror of the builtin reads as the model recommendation",
-			row:        "    recommended_similarity_threshold: 0.25\n",
-			want:       0.25,
+			row:        "    recommended_similarity_threshold: 0.60\n",
+			want:       0.60,
 			wantSource: ThresholdSourceModel,
 		},
 		{
-			// The false positive the stamp-only rule exists to kill: 0.65 is a
-			// mirror of the builtin 2nb retired in June 2026, not a measurement.
-			name:       "unstamped mirror of a RETIRED builtin is ignored too",
-			row:        "    recommended_similarity_threshold: 0.65\n",
-			want:       0.25,
-			wantSource: ThresholdSourceModel,
-		},
-		{
-			// A real pre-stamp calibration is dropped as well. That is the
-			// deliberate trade: the builtin recommendation is the safe default,
-			// and `ai status` names the file and value it ignored.
 			name:       "unstamped value that differs from the builtin is ignored",
 			row:        "    recommended_similarity_threshold: 0.4\n",
-			want:       0.25,
+			want:       0.60,
 			wantSource: ThresholdSourceModel,
 		},
 		{
-			// `models calibrate --save` may legitimately land on the builtin
-			// number; the stamp is what keeps it a calibration.
 			name:       "stamped value equal to the builtin is still a calibration",
-			row:        "    recommended_similarity_threshold: 0.25\n    threshold_source: user\n",
-			want:       0.25,
+			row:        "    recommended_similarity_threshold: 0.60\n    threshold_source: user\n",
+			want:       0.60,
 			wantSource: ThresholdSourceUserCalibration,
 		},
 	}
@@ -248,8 +208,8 @@ func TestResolveSimilarityThresholdFull_OnlyAStampIsACalibration(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			vaultRoot := t.TempDir()
 			writeVaultCatalogYAML(t, vaultRoot, "version: 1\nmodels:\n"+
-				"  - id: "+nova+"\n"+
-				"    provider: bedrock\n"+
+				"  - id: "+id+"\n"+
+				"    provider: gemini\n"+
 				"    type: embedding\n"+
 				tc.row)
 
@@ -262,25 +222,19 @@ func TestResolveSimilarityThresholdFull_OnlyAStampIsACalibration(t *testing.T) {
 	}
 }
 
-// IsUserThreshold is the single predicate both the resolver and the save paths
-// consult, so pin its edges directly.
 func TestIsUserThreshold(t *testing.T) {
-	const nova = "amazon.nova-2-multimodal-embeddings-v1:0"
+	const id = "gemini-embedding-2"
 	cases := []struct {
 		name string
 		m    ModelInfo
 		want bool
 	}{
-		{"zero threshold is never the user's", ModelInfo{Provider: "bedrock", ID: nova}, false},
-		{"stamped is the user's", ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.25, ThresholdSource: ThresholdSourceUser}, true},
-		{"unstamped mirror is not", ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.25}, false},
-		{"unstamped different value is not either", ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.4}, false},
-		// The reported false positive: 0.65 is the builtin 2nb recommended for
-		// Nova until June 2026, so comparing values called a stale mirror a
-		// calibration 2.6x the current recommendation.
-		{"unstamped mirror of a retired builtin is not", ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.65}, false},
-		{"an unstamped row for a model with no builtin recommendation is not the user's either", ModelInfo{Provider: "bedrock", ID: "not-in-any-catalog", RecommendedSimilarityThreshold: 0.25}, false},
-		{"stamped is the user's whatever the model", ModelInfo{Provider: "bedrock", ID: "not-in-any-catalog", RecommendedSimilarityThreshold: 0.25, ThresholdSource: ThresholdSourceUser}, true},
+		{"zero threshold is never the user's", ModelInfo{Provider: "gemini", ID: id}, false},
+		{"stamped is the user's", ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.60, ThresholdSource: ThresholdSourceUser}, true},
+		{"unstamped mirror is not", ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.60}, false},
+		{"unstamped different value is not either", ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.4}, false},
+		{"an unstamped row for a model with no builtin recommendation is not the user's either", ModelInfo{Provider: "gemini", ID: "not-in-any-catalog", RecommendedSimilarityThreshold: 0.25}, false},
+		{"stamped is the user's whatever the model", ModelInfo{Provider: "gemini", ID: "not-in-any-catalog", RecommendedSimilarityThreshold: 0.25, ThresholdSource: ThresholdSourceUser}, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -291,48 +245,54 @@ func TestIsUserThreshold(t *testing.T) {
 	}
 }
 
-// The stamp names who authored ONE number, so it must move with that number
-// and never outlive it.
 func TestMergeFields_ThresholdSourceMovesWithTheValue(t *testing.T) {
-	const nova = "amazon.nova-2-multimodal-embeddings-v1:0"
-	base := ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.25}
-	top := ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.4, ThresholdSource: ThresholdSourceUser}
+	const id = "gemini-embedding-2"
+	base := ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.60}
+	top := ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.4, ThresholdSource: ThresholdSourceUser}
 	if out := mergeFields(base, top, true); out.ThresholdSource != ThresholdSourceUser {
 		t.Errorf("overlay stamp lost: ThresholdSource = %q, want %q", out.ThresholdSource, ThresholdSourceUser)
 	}
 
-	stamped := ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.4, ThresholdSource: ThresholdSourceUser}
-	plain := ModelInfo{Provider: "bedrock", ID: nova, RecommendedSimilarityThreshold: 0.25}
-	out := mergeFields(stamped, plain, true)
-	if out.RecommendedSimilarityThreshold != 0.25 || out.ThresholdSource != "" {
-		t.Errorf("an unstamped overlay must replace both fields: got (%v, %q), want (0.25, \"\")",
+	// Between user scopes, an unstamped overlay replaces both fields.
+	stamped := ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.4, ThresholdSource: ThresholdSourceUser}
+	plain := ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.60}
+	out := mergeFields(stamped, plain, false)
+	if out.RecommendedSimilarityThreshold != 0.60 || out.ThresholdSource != "" {
+		t.Errorf("an unstamped user overlay must replace both fields: got (%v, %q), want (0.60, \"\")",
 			out.RecommendedSimilarityThreshold, out.ThresholdSource)
+	}
+
+	// Over the builtin catalog, an unstamped user row must not override the builtin threshold.
+	unstamped := ModelInfo{Provider: "gemini", ID: id, RecommendedSimilarityThreshold: 0.91}
+	outBuiltin := mergeFields(base, unstamped, true)
+	if outBuiltin.RecommendedSimilarityThreshold != 0.60 || outBuiltin.ThresholdSource != "" {
+		t.Errorf("an unstamped row overrode the builtin threshold: got (%v, %q), want (0.60, \"\")",
+			outBuiltin.RecommendedSimilarityThreshold, outBuiltin.ThresholdSource)
 	}
 }
 
 func TestMergeFields_OverlaysThreshold(t *testing.T) {
 	base := ModelInfo{
-		Provider:                       "bedrock",
-		ID:                             "amazon.nova-2-multimodal-embeddings-v1:0",
+		Provider:                       "gemini",
+		ID:                             "gemini-embedding-2",
 		Type:                           "embedding",
-		RecommendedSimilarityThreshold: 0.65,
+		RecommendedSimilarityThreshold: 0.60,
 	}
-	// Overlay with a higher threshold: top wins.
 	top := ModelInfo{
-		Provider:                       "bedrock",
-		ID:                             "amazon.nova-2-multimodal-embeddings-v1:0",
+		Provider:                       "gemini",
+		ID:                             "gemini-embedding-2",
 		RecommendedSimilarityThreshold: 0.72,
+		ThresholdSource:                ThresholdSourceUser,
 	}
 	out := mergeFields(base, top, true)
-	if out.RecommendedSimilarityThreshold != 0.72 {
-		t.Errorf("merged threshold = %v, want 0.72", out.RecommendedSimilarityThreshold)
+	if out.RecommendedSimilarityThreshold != 0.72 || out.ThresholdSource != ThresholdSourceUser {
+		t.Errorf("merged threshold = (%v, %q), want (0.72, %q)", out.RecommendedSimilarityThreshold, out.ThresholdSource, ThresholdSourceUser)
 	}
 
-	// Overlay with zero preserves the base value.
-	top2 := ModelInfo{Provider: "bedrock", ID: "amazon.nova-2-multimodal-embeddings-v1:0"}
+	top2 := ModelInfo{Provider: "gemini", ID: "gemini-embedding-2"}
 	out2 := mergeFields(base, top2, true)
-	if out2.RecommendedSimilarityThreshold != 0.65 {
-		t.Errorf("zero overlay should not wipe base threshold: got %v, want 0.65", out2.RecommendedSimilarityThreshold)
+	if out2.RecommendedSimilarityThreshold != 0.60 {
+		t.Errorf("zero overlay should not wipe base threshold: got %v, want 0.60", out2.RecommendedSimilarityThreshold)
 	}
 }
 
@@ -341,8 +301,7 @@ func TestEnvVarName(t *testing.T) {
 		provider string
 		want     string
 	}{
-		{"openrouter", "OPENROUTER_API_KEY"},
-		{"bedrock", "AWS_BEARER_TOKEN_BEDROCK"},
+		{"gemini", "GEMINI_API_KEY"},
 		{"custom", "CUSTOM_API_KEY"},
 	}
 	for _, tt := range tests {
@@ -353,36 +312,30 @@ func TestEnvVarName(t *testing.T) {
 	}
 }
 
-// Provenance is a property of a STORED row, so it has to be judged per scope on
-// raw rows. Judging it on LoadUserCatalog's merged view lost real calibrations:
-// mergeFields lets any positive vault value overwrite the global one, so an
-// unstamped vault mirror of the builtin replaced a stamped global calibration
-// and then failed IsUserThreshold, and the resolver fell through to the builtin
-// while the user's real measurement sat in the global file, ignored.
 func TestUserThresholdRow_PerScopeOnRawRows(t *testing.T) {
-	const nova = "amazon.nova-2-multimodal-embeddings-v1:0"
-	cfg := AIConfig{Provider: "bedrock", EmbeddingModel: nova}
+	const id = "gemini-embedding-2"
+	cfg := AIConfig{Provider: "gemini", EmbeddingModel: id}
 
 	t.Run("an unstamped vault mirror does not hide a stamped global calibration", func(t *testing.T) {
 		setupHome(t)
 		vaultRoot := t.TempDir()
 		if err := SaveUserCatalogEntry(ScopeGlobal, "", ModelInfo{
-			ID: nova, Provider: "bedrock", Type: "embedding",
-			RecommendedSimilarityThreshold: 0.30, ThresholdSource: ThresholdSourceUser,
+			ID: id, Provider: "gemini", Type: "embedding",
+			RecommendedSimilarityThreshold: 0.55, ThresholdSource: ThresholdSourceUser,
 		}); err != nil {
 			t.Fatalf("seed global: %v", err)
 		}
 		writeVaultCatalogYAML(t, vaultRoot, "version: 1\nmodels:\n"+
-			"  - id: "+nova+"\n    provider: bedrock\n    type: embedding\n"+
-			"    recommended_similarity_threshold: 0.25\n")
+			"  - id: "+id+"\n    provider: gemini\n    type: embedding\n"+
+			"    recommended_similarity_threshold: 0.60\n")
 
 		got, source := cfg.ResolveSimilarityThresholdFull(vaultRoot)
-		if got != 0.30 || source != ThresholdSourceUserCalibration {
-			t.Errorf("ResolveSimilarityThresholdFull = (%v, %q), want (0.3, %q)", got, source, ThresholdSourceUserCalibration)
+		if got != 0.55 || source != ThresholdSourceUserCalibration {
+			t.Errorf("ResolveSimilarityThresholdFull = (%v, %q), want (0.55, %q)", got, source, ThresholdSourceUserCalibration)
 		}
-		row, scope, ok := UserThresholdRow(vaultRoot, "bedrock", nova)
-		if !ok || scope != ScopeGlobal || row.RecommendedSimilarityThreshold != 0.30 {
-			t.Errorf("UserThresholdRow = (%v, %q, %v), want the stamped global 0.3", row.RecommendedSimilarityThreshold, scope, ok)
+		row, scope, ok := UserThresholdRow(vaultRoot, "gemini", id)
+		if !ok || scope != ScopeGlobal || row.RecommendedSimilarityThreshold != 0.55 {
+			t.Errorf("UserThresholdRow = (%v, %q, %v), want the stamped global 0.55", row.RecommendedSimilarityThreshold, scope, ok)
 		}
 	})
 
@@ -390,13 +343,13 @@ func TestUserThresholdRow_PerScopeOnRawRows(t *testing.T) {
 		setupHome(t)
 		vaultRoot := t.TempDir()
 		if err := SaveUserCatalogEntry(ScopeGlobal, "", ModelInfo{
-			ID: nova, Provider: "bedrock", Type: "embedding",
-			RecommendedSimilarityThreshold: 0.30, ThresholdSource: ThresholdSourceUser,
+			ID: id, Provider: "gemini", Type: "embedding",
+			RecommendedSimilarityThreshold: 0.55, ThresholdSource: ThresholdSourceUser,
 		}); err != nil {
 			t.Fatalf("seed global: %v", err)
 		}
 		if err := SaveUserCatalogEntry(ScopeVault, vaultRoot, ModelInfo{
-			ID: nova, Provider: "bedrock", Type: "embedding",
+			ID: id, Provider: "gemini", Type: "embedding",
 			RecommendedSimilarityThreshold: 0.42, ThresholdSource: ThresholdSourceUser,
 		}); err != nil {
 			t.Fatalf("seed vault: %v", err)
@@ -406,30 +359,8 @@ func TestUserThresholdRow_PerScopeOnRawRows(t *testing.T) {
 		if got != 0.42 || source != ThresholdSourceUserCalibration {
 			t.Errorf("ResolveSimilarityThresholdFull = (%v, %q), want (0.42, %q)", got, source, ThresholdSourceUserCalibration)
 		}
-		if _, scope, _ := UserThresholdRow(vaultRoot, "bedrock", nova); scope != ScopeVault {
-			t.Errorf("scope = %q, want %q: the vault scope overlays the global one", scope, ScopeVault)
-		}
-	})
-
-	t.Run("two stored routes: the qualifying one is found, not refused as ambiguous", func(t *testing.T) {
-		setupHome(t)
-		vaultRoot := t.TempDir()
-		writeVaultCatalogYAML(t, vaultRoot, "version: 1\nmodels:\n"+
-			"  - id: "+nova+"\n    provider: bedrock\n    type: embedding\n"+
-			"    plane: classic\n    region: us-east-1\n"+
-			"    recommended_similarity_threshold: 0.25\n"+
-			"  - id: "+nova+"\n    provider: bedrock\n    type: embedding\n"+
-			"    plane: classic\n    region: us-west-2\n"+
-			"    recommended_similarity_threshold: 0.31\n    threshold_source: user\n")
-
-		got, source := cfg.ResolveSimilarityThresholdFull(vaultRoot)
-		if got != 0.31 || source != ThresholdSourceUserCalibration {
-			t.Errorf("ResolveSimilarityThresholdFull = (%v, %q), want (0.31, %q)", got, source, ThresholdSourceUserCalibration)
-		}
-		row, scope, ok := UserThresholdRow(vaultRoot, "bedrock", nova)
-		if !ok || scope != ScopeVault || row.RecommendedSimilarityThreshold != 0.31 {
-			t.Errorf("UserThresholdRow = (%v, %q, %v), want the stamped 0.31 in the vault scope",
-				row.RecommendedSimilarityThreshold, scope, ok)
+		if _, scope, _ := UserThresholdRow(vaultRoot, "gemini", id); scope != ScopeVault {
+			t.Errorf("scope = %q, want %q", scope, ScopeVault)
 		}
 	})
 }
@@ -486,7 +417,7 @@ func TestIsValidTaskPreset(t *testing.T) {
 
 func TestAIConfig_MixedProviders(t *testing.T) {
 	setupHome(t)
-	cfg := DefaultAIConfig() // gemini + gemini-embedding-2 + gemini-4-hydrogen
+	cfg := DefaultAIConfig()
 	if cfg.IsMixedProviders() {
 		t.Fatal("default config should not report mixed providers")
 	}
@@ -497,7 +428,6 @@ func TestAIConfig_MixedProviders(t *testing.T) {
 		t.Fatalf("default ActiveProviders() = %v, want [gemini]", got)
 	}
 
-	// Mix: local EmbeddingGemma on llama-local + Gemini 4 Hydrogen on gemini.
 	cfg.EmbeddingProvider = "llama-local"
 	cfg.EmbeddingModel = "embeddinggemma-2"
 	cfg.GenerationProvider = "gemini"

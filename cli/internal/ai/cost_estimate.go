@@ -43,20 +43,13 @@ type ProbeSpec struct {
 
 // Generation output budgets shared between the callers that spend them and
 // the cost estimator that predicts them, so estimates can never drift from
-// what a probe may actually bill. Sized by the project rule: a budget exists
-// to bound runaway cost, never to fail a working model. Always-reasoning
-// models on the classic plane (grok-4.6) bill reasoning against the output
-// budget with no off switch (Converse has no reasoning.effort knob), so
-// every budget leaves reasoning headroom well above the answer's natural
-// length; the caps only bind when a model would genuinely run away.
+// what a probe may actually bill. Sized so a budget bounds runaway cost and
+// never fails a working model.
 const (
-	// BenchGenMaxTokens is the generate-bench output budget (matches the
-	// probeGenMaxTokens rationale: 128 truncated classic always-reasoning
-	// models mid-reasoning and failed working models).
+	// BenchGenMaxTokens is the generate-bench output budget.
 	BenchGenMaxTokens = 1024
 	// RAGGenMaxTokens is the answer budget for ask/chat RAG generation and
-	// the RAG bench (both flow through ai.RAG). 1024 squeezed real answers
-	// on classic-reasoning models; 4096 matches the polish surfaces.
+	// the RAG bench (both flow through ai.RAG).
 	RAGGenMaxTokens = 4096
 )
 
@@ -68,11 +61,8 @@ const (
 func DefaultProbeSpec(p ProbeKind) ProbeSpec {
 	switch p {
 	case ProbeTest:
-		// TestProbeModel uses a 10-ish-token embed or a 20-ish-token
-		// generate with MaxTokens=probeGenMaxTokens (the budget
-		// always-reasoning models need to emit any answer text at all).
-		// Bucket the upper bound — most probes bill far less; only
-		// reasoning models approach it.
+		// TestProbeModel uses a short embed or generate call with
+		// MaxTokens=probeGenMaxTokens.
 		return ProbeSpec{InputTokens: 20, OutputTokens: probeGenMaxTokens, Requests: 1, AppliesToEmbedding: true, AppliesToGeneration: true}
 	case ProbeBenchEmbed:
 		return ProbeSpec{InputTokens: 10, Requests: 1, AppliesToEmbedding: true}

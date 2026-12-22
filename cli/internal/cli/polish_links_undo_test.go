@@ -34,7 +34,7 @@ func TestPolishUndo_NoSnapshot(t *testing.T) {
 
 func TestPolishWriteSnapshotAndUndo_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	v, root := newContractVault(t)
@@ -83,7 +83,7 @@ func TestPolishWriteSnapshotAndUndo_E2E_Bedrock(t *testing.T) {
 
 func TestPolishUndo_RefusesAfterExternalEdit_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	_, root := newContractVault(t)
@@ -127,7 +127,7 @@ func TestPolishUndo_RefusesAfterExternalEdit_E2E_Bedrock(t *testing.T) {
 
 func TestPolishLinks_GroundedAndNoInvented_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	_, root := newContractVault(t)
@@ -167,7 +167,7 @@ func TestPolishLinks_GroundedAndNoInvented_E2E_Bedrock(t *testing.T) {
 
 func TestPolishLinks_NoMatchingNote_AddsNothing_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	_, root := newContractVault(t)
@@ -207,7 +207,7 @@ func TestPolishLinks_NoMatchingNote_AddsNothing_E2E_Bedrock(t *testing.T) {
 // fall back to substring matching without erroring.
 func TestPolishLinks_SubstringFallback_NoEmbeddings_E2E_Bedrock(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
 		t.Skip("AWS credentials not configured for Bedrock")
 	}
 	v, root := newContractVault(t)

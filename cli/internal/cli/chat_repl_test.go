@@ -16,10 +16,10 @@ import (
 // Bedrock (no-mock policy; skips without credentials): a question, then a
 // pronoun follow-up that only answers correctly if the first turn's context
 // carried over, then exit.
-func TestChatLoop_E2E_Bedrock(t *testing.T) {
+func TestChatLoop_E2E_Gemini(t *testing.T) {
 	ctx := context.Background()
-	if !ai.CheckBedrockCredentials(ctx, ai.DefaultAIConfig().Bedrock) {
-		t.Skip("AWS credentials not configured for Bedrock")
+	if !ai.CheckGeminiCredentials(ctx, ai.DefaultAIConfig().Gemini) {
+		t.Skip("Gemini credentials not configured")
 	}
 	_, root := newContractVault(t)
 

@@ -199,43 +199,34 @@ private struct CostPreviewResponse: Codable {
     }
 }
 
-private struct OllamaReadiness: Codable {
-    let installed: Bool
-    let running: Bool
-}
-
-private struct OllamaReport: Codable {
-    let ollama: OllamaReadiness
-}
-
 // MARK: - AIStatusInfo Tests
 
 @Test("AIStatusInfo decodes all fields from Go CLI JSON")
 func aiStatusFullDecode() throws {
     let json = """
     {
-        "provider": "bedrock",
-        "embedding_model": "amazon.nova-2-multimodal-embeddings-v1:0",
-        "generation_model": "amazon.nova-micro-v1:0",
-        "dimensions": 1024,
+        "provider": "gemini",
+        "embedding_model": "gemini-embedding-2",
+        "generation_model": "gemini-4-hydrogen",
+        "dimensions": 768,
         "embed_available": true,
         "gen_available": true,
         "embedding_count": 42,
         "document_count": 100,
-        "similarity_threshold": 0.35,
+        "similarity_threshold": 0.60,
         "similarity_threshold_source": "model"
     }
     """
     let status = try JSONDecoder().decode(AIStatusInfo.self, from: Data(json.utf8))
-    #expect(status.provider == "bedrock")
-    #expect(status.embeddingModel == "amazon.nova-2-multimodal-embeddings-v1:0")
-    #expect(status.genModel == "amazon.nova-micro-v1:0")
-    #expect(status.dimensions == 1024)
+    #expect(status.provider == "gemini")
+    #expect(status.embeddingModel == "gemini-embedding-2")
+    #expect(status.genModel == "gemini-4-hydrogen")
+    #expect(status.dimensions == 768)
     #expect(status.embedAvailable == true)
     #expect(status.genAvailable == true)
     #expect(status.embeddingCount == 42)
     #expect(status.documentCount == 100)
-    #expect(status.similarityThreshold == 0.35)
+    #expect(status.similarityThreshold == 0.60)
     #expect(status.similarityThresholdSource == "model")
 }
 
@@ -303,8 +294,8 @@ func lintReportClean() throws {
 func probeResultSuccess() throws {
     let json = """
     {
-        "model_id": "amazon.nova-micro-v1:0",
-        "provider": "bedrock",
+        "model_id": "gemini-4-hydrogen",
+        "provider": "gemini",
         "type": "generation",
         "ok": true,
         "detail": "4",
@@ -312,8 +303,8 @@ func probeResultSuccess() throws {
     }
     """
     let result = try JSONDecoder().decode(AIProbeResult.self, from: Data(json.utf8))
-    #expect(result.modelID == "amazon.nova-micro-v1:0")
-    #expect(result.provider == "bedrock")
+    #expect(result.modelID == "gemini-4-hydrogen")
+    #expect(result.provider == "gemini")
     #expect(result.modelType == "generation")
     #expect(result.ok == true)
     #expect(result.latency == "891ms")
@@ -323,8 +314,8 @@ func probeResultSuccess() throws {
 func probeResultFailure() throws {
     let json = """
     {
-        "model_id": "nomic-embed-text",
-        "provider": "ollama",
+        "model_id": "embeddinggemma-2",
+        "provider": "llama-local",
         "type": "embedding",
         "ok": false,
         "detail": "connection refused",
@@ -342,37 +333,37 @@ func probeResultFailure() throws {
 func catalogEmbeddingModel() throws {
     let json = """
     {
-        "id": "nvidia/llama-nemotron-embed-vl-1b-v2:free",
-        "name": "Nemotron Embed VL 1B v2",
-        "provider": "openrouter",
+        "id": "gemini-embedding-2",
+        "name": "Gemini Embedding 2",
+        "provider": "gemini",
         "type": "embedding",
-        "dimensions": 1024,
-        "price_input_per_million": 0,
+        "dimensions": 768,
+        "price_input_per_million": 0.15,
         "price_output_per_million": 0,
-        "context_length": 32768
+        "context_length": 8192
     }
     """
     let model = try JSONDecoder().decode(CatalogModelInfo.self, from: Data(json.utf8))
-    #expect(model.modelID == "nvidia/llama-nemotron-embed-vl-1b-v2:free")
+    #expect(model.modelID == "gemini-embedding-2")
     #expect(model.modelType == "embedding")
-    #expect(model.dimensions == 1024)
-    #expect(model.priceIn == 0)
-    #expect(model.contextLen == 32768)
+    #expect(model.dimensions == 768)
+    #expect(model.priceIn == 0.15)
+    #expect(model.contextLen == 8192)
 }
 
 @Test("CatalogModelInfo decodes generation model with optional fields missing")
 func catalogGenerationModel() throws {
     let json = """
     {
-        "id": "qwen2.5:0.5b",
-        "name": "Qwen 2.5 0.5B",
-        "provider": "ollama",
+        "id": "gemma4-e2b",
+        "name": "Gemma 4 E2B",
+        "provider": "llama-local",
         "type": "generation"
     }
     """
     let model = try JSONDecoder().decode(CatalogModelInfo.self, from: Data(json.utf8))
-    #expect(model.modelID == "qwen2.5:0.5b")
-    #expect(model.provider == "ollama")
+    #expect(model.modelID == "gemma4-e2b")
+    #expect(model.provider == "llama-local")
     #expect(model.dimensions == nil)
     #expect(model.priceIn == nil)
     #expect(model.contextLen == nil)
@@ -382,15 +373,15 @@ func catalogGenerationModel() throws {
 func catalogPickerSchemaFields() throws {
     let json = """
     {
-        "id": "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        "name": "Claude Haiku 4.5",
-        "provider": "bedrock",
+        "id": "gemini-4-hydrogen",
+        "name": "Gemini 4 Hydrogen",
+        "provider": "gemini",
         "type": "generation",
-        "vendor": "anthropic",
-        "vendor_display": "Anthropic",
-        "family": "Claude",
-        "version_sort_key": "us.anthropic.claude-haiku-00000004-00000005-20251001-v00000001:00000000|us.anthropic.claude-haiku-4-5-20251001-v1:0",
-        "context_length": 200000,
+        "vendor": "google",
+        "vendor_display": "Google",
+        "family": "Gemini",
+        "version_sort_key": "gemini-00000004-hydrogen|gemini-4-hydrogen",
+        "context_length": 1000000,
         "price_input_per_million": 0.8,
         "price_output_per_million": 4.0,
         "price_source": "vendor",
@@ -400,7 +391,7 @@ func catalogPickerSchemaFields() throws {
         "rate_limit_rps": 0.5,
         "rate_limit_tpm": 120000,
         "tier": "user_verified",
-        "invoke_strategy": "bedrock_converse",
+        "invoke_strategy": "gemini_generate",
         "enabled": true,
         "active": true,
         "tested_at": "2026-04-24T12:00:00Z",
@@ -415,8 +406,8 @@ func catalogPickerSchemaFields() throws {
     }
     """
     let model = try JSONDecoder().decode(CatalogModelInfo.self, from: Data(json.utf8))
-    #expect(model.vendorDisplay == "Anthropic")
-    #expect(model.family == "Claude")
+    #expect(model.vendorDisplay == "Google")
+    #expect(model.family == "Gemini")
     #expect(model.priceSource == "vendor")
     #expect(model.priceOverride == true)
     #expect(model.reachable == true)
@@ -424,7 +415,7 @@ func catalogPickerSchemaFields() throws {
     #expect(model.rateLimitRPS == 0.5)
     #expect(model.rateLimitTPM == 120000)
     #expect(model.tier == "user_verified")
-    #expect(model.invokeStrategy == "bedrock_converse")
+    #expect(model.invokeStrategy == "gemini_generate")
     #expect(model.enabled == true)
     #expect(model.active == true)
     #expect(model.testLatencyMs == 420)
@@ -436,20 +427,20 @@ func catalogPickerSchemaFields() throws {
 func catalogFailedCompatibilityAndRequestPrice() throws {
     let json = """
     {
-        "id": "twelvelabs.marengo-embed-3-0-v1:0",
-        "name": "Marengo Embed 3.0",
-        "provider": "bedrock",
+        "id": "gemini-embedding-unsupported",
+        "name": "Unsupported Embed",
+        "provider": "gemini",
         "type": "embedding",
         "price_per_request": 0.0077,
         "compatible": false,
-        "compatibility_reason": "2nb doesn't support this Bedrock embedding invoke format yet",
+        "compatibility_reason": "2nb doesn't support this embedding invoke format yet",
         "test_error": "rate limited"
     }
     """
     let model = try JSONDecoder().decode(CatalogModelInfo.self, from: Data(json.utf8))
     #expect(model.priceRequest == 0.0077)
     #expect(model.compatible == false)
-    #expect(model.compatibilityReason?.contains("Bedrock") == true)
+    #expect(model.compatibilityReason?.contains("invoke format") == true)
     #expect(model.testError == "rate limited")
 }
 
@@ -459,8 +450,8 @@ func costPreviewDecodesProbe() throws {
     {
         "estimates": [
             {
-                "model_id": "claude-haiku",
-                "provider": "bedrock",
+                "model_id": "gemini-4-hydrogen",
+                "provider": "gemini",
                 "requests": 1,
                 "input_tokens": 1200,
                 "output_tokens": 200,
@@ -537,46 +528,14 @@ func askResultNoSources() throws {
     #expect(result.sources.isEmpty)
 }
 
-// MARK: - OllamaReadiness Tests
-
-@Test("OllamaReport decodes nested ollama status")
-func ollamaReportReady() throws {
-    let json = """
-    {
-        "ollama": {"installed": true, "running": true},
-        "disk": {},
-        "memory": {},
-        "overall": "ready"
-    }
-    """
-    let report = try JSONDecoder().decode(OllamaReport.self, from: Data(json.utf8))
-    #expect(report.ollama.installed == true)
-    #expect(report.ollama.running == true)
-}
-
-@Test("OllamaReport decodes when not installed")
-func ollamaReportNotInstalled() throws {
-    let json = """
-    {
-        "ollama": {"installed": false, "running": false, "endpoint": ""},
-        "disk": {},
-        "memory": {},
-        "overall": "action_needed"
-    }
-    """
-    let report = try JSONDecoder().decode(OllamaReport.self, from: Data(json.utf8))
-    #expect(report.ollama.installed == false)
-    #expect(report.ollama.running == false)
-}
-
 // MARK: - Array Decoding (models list returns array)
 
 @Test("Models list decodes as array of CatalogModelInfo")
 func modelsListArray() throws {
     let json = """
     [
-        {"id": "nova-embed", "name": "Nova Embed", "provider": "bedrock", "type": "embedding", "dimensions": 1024},
-        {"id": "nova-micro", "name": "Nova Micro", "provider": "bedrock", "type": "generation"}
+        {"id": "gemini-embedding-2", "name": "Gemini Embedding 2", "provider": "gemini", "type": "embedding", "dimensions": 768},
+        {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen", "provider": "gemini", "type": "generation"}
     ]
     """
     let models = try JSONDecoder().decode([CatalogModelInfo].self, from: Data(json.utf8))

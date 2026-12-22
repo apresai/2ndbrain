@@ -151,24 +151,24 @@ func openEvalVault(t *testing.T) (*vault.Vault, ai.AIConfig, ai.EmbeddingProvide
 		return nil, ai.AIConfig{}, nil, nil, false
 	}
 	cfg := v.Config.AI
-	if cfg.Provider != "bedrock" {
+	if cfg.Provider != "gemini" {
 		v.DB.Close()
-		t.Skipf("eval needs a bedrock vault, got provider %q", cfg.Provider)
+		t.Skipf("eval needs a gemini vault, got provider %q", cfg.Provider)
 		return nil, ai.AIConfig{}, nil, nil, false
 	}
 	ctx := context.Background()
-	if err := ai.InitBedrock(ctx, ai.DefaultRegistry, cfg.Bedrock, cfg, v.Root); err != nil {
+	if err := ai.InitGemini(ctx, ai.DefaultRegistry, cfg.Gemini, cfg); err != nil {
 		v.DB.Close()
-		t.Skipf("bedrock init (creds?): %v", err)
+		t.Skipf("gemini init (creds?): %v", err)
 		return nil, ai.AIConfig{}, nil, nil, false
 	}
-	emb, err := ai.DefaultRegistry.Embedder("bedrock")
+	emb, err := ai.DefaultRegistry.Embedder("gemini")
 	if err != nil || !emb.Available(ctx) {
 		v.DB.Close()
-		t.Skip("bedrock embedder not available")
+		t.Skip("gemini embedder not available")
 		return nil, ai.AIConfig{}, nil, nil, false
 	}
-	gen, err := ai.DefaultRegistry.Generator("bedrock")
+	gen, err := ai.DefaultRegistry.Generator("gemini")
 	if err != nil {
 		v.DB.Close()
 		t.Skipf("no generator: %v", err)

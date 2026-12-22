@@ -8,27 +8,22 @@ import (
 )
 
 func TestEmbeddingDimensionsFor(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
+	setupHome(t)
 	def := DefaultAIConfig()
 
-	// The default embedding model is in the builtin catalog with its dimension.
 	if got := EmbeddingDimensionsFor("", def.Provider, def.EmbeddingModel); got != def.Dimensions {
 		t.Errorf("EmbeddingDimensionsFor(default embed) = %d, want %d", got, def.Dimensions)
 	}
-	// An unknown model declares no dimension; callers must leave dims untouched.
-	if got := EmbeddingDimensionsFor("", "bedrock", "does-not-exist"); got != 0 {
+	if got := EmbeddingDimensionsFor("", "gemini", "does-not-exist"); got != 0 {
 		t.Errorf("EmbeddingDimensionsFor(unknown) = %d, want 0", got)
 	}
-	// Empty provider/model is always 0.
 	if got := EmbeddingDimensionsFor("", "", ""); got != 0 {
 		t.Errorf("EmbeddingDimensionsFor(empty) = %d, want 0", got)
 	}
 }
 
 func TestEmbeddingDimensionsFor_UserCatalogOverride(t *testing.T) {
-	setupHome(t) // the ai package has no TestMain: without this the test reads the developer's real ~/.config/2nb/models.yaml
-	// Isolate the global catalog so this test can't read the developer's real
-	// ~/.config/2nb/models.yaml (the vault-scoped entry below is what matters).
+	setupHome(t)
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", "")
 
@@ -37,35 +32,30 @@ func TestEmbeddingDimensionsFor_UserCatalogOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A user-catalog embedding entry supplies its own dimension; the
-	// vaultRoot != "" branch of EmbeddingDimensionsFor / catalogProviderFor
-	// must consult it (the builtin-only path is covered above).
 	const customID = "custom-embed-v1"
 	if err := SaveUserCatalogEntry(ScopeVault, root, ModelInfo{
-		ID: customID, Provider: "bedrock", Type: "embedding", Dimensions: 384,
+		ID: customID, Provider: "gemini", Type: "embedding", Dimensions: 384,
 	}); err != nil {
 		t.Fatalf("SaveUserCatalogEntry: %v", err)
 	}
 
-	if got := EmbeddingDimensionsFor(root, "bedrock", customID); got != 384 {
-		t.Errorf("EmbeddingDimensionsFor(user entry) = %d, want 384 (user-catalog branch not consulted)", got)
+	if got := EmbeddingDimensionsFor(root, "gemini", customID); got != 384 {
+		t.Errorf("EmbeddingDimensionsFor(user entry) = %d, want 384", got)
 	}
-	if p, ok := catalogProviderFor(root, "embedding", customID); !ok || p != "bedrock" {
-		t.Errorf("catalogProviderFor(user entry) = (%q, %v), want (bedrock, true)", p, ok)
+	if p, ok := catalogProviderFor(root, "embedding", customID); !ok || p != "gemini" {
+		t.Errorf("catalogProviderFor(user entry) = (%q, %v), want (gemini, true)", p, ok)
 	}
 }
 
 func TestAIConfig_Validate(t *testing.T) {
-	// A consistent default config (bedrock provider, bedrock models) is clean.
 	if issues := DefaultAIConfig().Validate(""); len(issues) != 0 {
 		t.Errorf("default config Validate() = %v, want no issues", issues)
 	}
 
-	// Orphaned slot: provider switched to openrouter while the embedding model
-	// still belongs to bedrock — the exact GUI "Set Active" / generation-switch
-	// bug that silently kills semantic search.
+	// Orphaned slot: provider switched to llama-local while the embedding model
+	// still belongs to gemini.
 	cfg := DefaultAIConfig()
-	cfg.Provider = "openrouter"
+	cfg.Provider = "llama-local"
 	issues := cfg.Validate("")
 	if len(issues) == 0 {
 		t.Fatal("Validate() with mismatched embedding provider = no issues, want at least one")
@@ -74,16 +64,15 @@ func TestAIConfig_Validate(t *testing.T) {
 		t.Errorf("Validate() issues = %v, want one mentioning the embedding slot", issues)
 	}
 
-	// Unknown models (in no catalog) must NOT be flagged — they may be a user's
-	// legitimate discovered models. "Unknown" is not "wrong".
+	// Unknown models (in no catalog) must not be flagged.
 	cfg2 := DefaultAIConfig()
 	cfg2.EmbeddingModel = "totally-custom-model"
 	cfg2.GenerationModel = "totally-custom-gen"
 	if issues := cfg2.Validate(""); len(issues) != 0 {
-		t.Errorf("Validate() with unknown models = %v, want no issues (unknown != wrong)", issues)
+		t.Errorf("Validate() with unknown models = %v, want no issues", issues)
 	}
 
-	// Mixed provider combo: llama-local EmbeddingGemma + cloud Gemini 4 Hydrogen -> valid (0 issues).
+	// Mixed provider combo: llama-local EmbeddingGemma + cloud Gemini 4 Hydrogen.
 	mixedOK := DefaultAIConfig()
 	mixedOK.EmbeddingProvider = "llama-local"
 	mixedOK.EmbeddingModel = "embeddinggemma-2"
@@ -93,7 +82,7 @@ func TestAIConfig_Validate(t *testing.T) {
 		t.Errorf("Validate() on valid local-embed + gemini-gen combo = %v, want 0 issues", issues)
 	}
 
-	// Mismatched per-slot override: EmbeddingProvider set to gemini while EmbeddingModel belongs to llama-local.
+	// Mismatched per-slot override.
 	mixedBad := DefaultAIConfig()
 	mixedBad.EmbeddingProvider = "gemini"
 	mixedBad.EmbeddingModel = "embeddinggemma-2"
@@ -101,17 +90,35 @@ func TestAIConfig_Validate(t *testing.T) {
 	if len(badIssues) == 0 || !strings.Contains(strings.Join(badIssues, " "), "ai.embedding_provider") {
 		t.Errorf("Validate() with mismatched ai.embedding_provider = %v, want issue naming ai.embedding_provider", badIssues)
 	}
+
+	// Removed legacy providers return an actionable migration error.
+	for _, removed := range []string{"bedrock", "openrouter", "ollama"} {
+		legacy := DefaultAIConfig()
+		legacy.Provider = removed
+		legacyIssues := legacy.Validate("")
+		joined := strings.Join(legacyIssues, " ")
+		if !strings.Contains(joined, removed) || !strings.Contains(joined, "2nb ai setup") || !strings.Contains(joined, "2nb config set ai.provider=gemini") {
+			t.Errorf("Validate() for removed provider %q = %v, want migration guidance", removed, legacyIssues)
+		}
+
+		slotLegacy := DefaultAIConfig()
+		slotLegacy.Rerank.Provider = removed
+		slotIssues := slotLegacy.Validate("")
+		if !strings.Contains(strings.Join(slotIssues, " "), "ai.rerank.provider") {
+			t.Errorf("Validate() for removed rerank provider %q = %v, want issue naming ai.rerank.provider", removed, slotIssues)
+		}
+	}
 }
 
 func TestSetProviderDisabled(t *testing.T) {
-	cfg := DefaultAIConfig() // bedrock enabled; ollama + openrouter ship disabled
-	cfg.SetProviderDisabled("ollama", false)
-	if cfg.Ollama.Disabled {
-		t.Error("SetProviderDisabled(ollama, false) did not clear the flag")
+	cfg := DefaultAIConfig()
+	cfg.SetProviderDisabled("llama-local", false)
+	if cfg.Llama.Disabled {
+		t.Error("SetProviderDisabled(llama-local, false) did not clear the flag")
 	}
-	cfg.SetProviderDisabled("bedrock", true)
-	if !cfg.Bedrock.Disabled {
-		t.Error("SetProviderDisabled(bedrock, true) did not set the flag")
+	cfg.SetProviderDisabled("gemini", true)
+	if !cfg.Gemini.Disabled {
+		t.Error("SetProviderDisabled(gemini, true) did not set the flag")
 	}
 	// Unknown provider is a no-op (must not panic).
 	cfg.SetProviderDisabled("nope", true)
@@ -123,7 +130,9 @@ func TestIsKnownProvider(t *testing.T) {
 			t.Errorf("IsKnownProvider(%q) = false, want true", p)
 		}
 	}
-	if IsKnownProvider("bedrok") {
-		t.Error("IsKnownProvider(\"bedrok\" typo) = true, want false")
+	for _, removed := range []string{"bedrock", "openrouter", "ollama", "gemni"} {
+		if IsKnownProvider(removed) {
+			t.Errorf("IsKnownProvider(%q) = true, want false", removed)
+		}
 	}
 }

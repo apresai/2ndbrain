@@ -2894,8 +2894,7 @@ final class AppState {
     // MARK: - AI Setup Wizard
 
     func saveAIConfig(provider: String, embedModel: String, genModel: String,
-                      dims: Int, bedrockProfile: String = "", bedrockRegion: String = "",
-                      openrouterKey: String = "",
+                      dims: Int,
                       geminiProject: String = "", geminiLocation: String = "",
                       geminiKey: String = "") async throws {
         guard let vault else { throw CLIError.noVault }
@@ -2921,11 +2920,6 @@ final class AppState {
                 _ = try? await runCLIGlobal(["config", "set-key", "gemini"], stdin: Self.setKeyStdinData(geminiKey))
             }
 
-            // For OpenRouter, store API key in Keychain first
-            if provider == "openrouter" && !openrouterKey.isEmpty {
-                try await storeKeychainSecret(account: "openrouter", secret: openrouterKey)
-            }
-
             // Write config values atomically in one CLI call.
             var pairs: [String] = [
                 "ai.provider=\(provider)",
@@ -2940,15 +2934,6 @@ final class AppState {
                 }
                 if !geminiLocation.isEmpty {
                     pairs.append("ai.gemini.location=\(geminiLocation)")
-                }
-            }
-
-            if provider == "bedrock" {
-                if !bedrockProfile.isEmpty {
-                    pairs.append("ai.bedrock.profile=\(bedrockProfile)")
-                }
-                if !bedrockRegion.isEmpty {
-                    pairs.append("ai.bedrock.region=\(bedrockRegion)")
                 }
             }
 
@@ -3180,17 +3165,12 @@ final class AppState {
                     env["2NB_DOCTOR_PROBE_GCP_LOCATION"] = location
                 }
             }
-        } else if provider == "bedrock" {
-            if let apiKey, !apiKey.isEmpty {
-                env["AWS_BEARER_TOKEN_BEDROCK"] = apiKey
-                env["2NB_BEDROCK_IGNORE_PREFER_STORED"] = "1"
-            }
         }
         return env
     }
 
     /// Runs the self-test against candidate credentials without permanently storing them.
-    /// Supports Gemini (GEMINI_API_KEY / Google ADC / GCP project) and Bedrock.
+    /// Supports Gemini (GEMINI_API_KEY / Google ADC / GCP project).
     func probeCredentials(provider: String = "gemini", apiKey: String? = nil, project: String? = nil, location: String? = nil) async throws -> SelfTestReport {
         let env = Self.credentialProbeEnvironment(
             provider: provider,
@@ -5313,9 +5293,7 @@ struct AIProbeResult: Codable, Sendable {
     // passes and on pre-taxonomy CLIs.
     let errorCode: String?
     let remediation: String?
-    // The model's resolved invoke strategy (e.g. bedrock_mantle_responses).
-    // Lets access guidance suppress the Bedrock console link for mantle
-    // models. Optional: absent on pre-strategy CLIs.
+    // Optional invoke strategy reported by the CLI. Absent on CLIs that omit it.
     let invokeStrategy: String?
 
     enum CodingKeys: String, CodingKey {
@@ -5338,7 +5316,7 @@ struct IndexingProblem: Equatable {
 enum CLIError: LocalizedError {
     case noVault
     /// A `2nb` invocation exited non-zero. Carries the trimmed stderr so the
-    /// real reason (e.g. "bedrock not ready: AccessDeniedException…") reaches
+    /// real reason (e.g. "gemini not ready: permission denied") reaches
     /// the user instead of a bare exit code.
     case nonZeroExit(Int32, message: String)
     case indexRebuildInProgress

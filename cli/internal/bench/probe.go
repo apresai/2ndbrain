@@ -94,13 +94,8 @@ func RunEmbed(opts ProbeOpts) ProbeResult {
 
 	err := func() error {
 		switch opts.Provider {
-		case "bedrock":
-			// Measure the endpoint the model is actually served from.
-			// Constructing from opts.AICfg.Bedrock alone let the catalog's
-			// row order decide the region, so a benchmark could describe a
-			// different endpoint than the one serving queries.
-			route := ai.ResolveMeasurementRoute(opts.AICfg, opts.ModelID, opts.VaultRoot)
-			e, err := ai.NewBedrockEmbedder(opts.Ctx, ai.ApplyRouteRegion(opts.AICfg.Bedrock, route), opts.ModelID, opts.AICfg.Dimensions)
+		case "gemini":
+			e, err := ai.NewGeminiEmbedder(opts.Ctx, opts.AICfg.Gemini, opts.ModelID, opts.AICfg.Dimensions)
 			if err != nil {
 				return err
 			}
@@ -114,28 +109,8 @@ func RunEmbed(opts ProbeOpts) ProbeResult {
 			dims = len(vecs[0])
 			return nil
 
-		case "openrouter":
-			key, err := ai.GetAPIKey("openrouter")
-			if err != nil {
-				return err
-			}
-			e := ai.NewOpenRouterEmbedder(key, opts.ModelID, opts.AICfg.Dimensions)
-			vecs, err := e.Embed(opts.Ctx, []string{embedText})
-			if err != nil {
-				return err
-			}
-			if len(vecs) == 0 || len(vecs[0]) == 0 {
-				return fmt.Errorf("empty embedding")
-			}
-			dims = len(vecs[0])
-			return nil
-
-		case "ollama":
-			endpoint := opts.AICfg.Ollama.Endpoint
-			if endpoint == "" {
-				endpoint = "http://localhost:11434"
-			}
-			e := ai.NewOllamaEmbedder(endpoint, opts.ModelID, opts.AICfg.Dimensions)
+		case "llama-local":
+			e := ai.NewLlamaEmbedder(opts.ModelID, opts.AICfg.Dimensions, opts.AICfg.ResolveTaskPreset(), opts.AICfg.Llama.EmbedEndpoint)
 			vecs, err := e.Embed(opts.Ctx, []string{embedText})
 			if err != nil {
 				return err
@@ -147,6 +122,9 @@ func RunEmbed(opts ProbeOpts) ProbeResult {
 			return nil
 
 		default:
+			if ai.IsRemovedProvider(opts.Provider) {
+				return fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", opts.Provider)
+			}
 			return fmt.Errorf("unknown provider %q", opts.Provider)
 		}
 	}()
@@ -162,46 +140,27 @@ func RunEmbed(opts ProbeOpts) ProbeResult {
 func RunGenerate(opts ProbeOpts) ProbeResult {
 	start := time.Now()
 	// ReasoningEffort "none" for the same reason the models-test smoke probe
-	// sets it: this probe measures generation LATENCY, and an always-reasoning
-	// model (mantle grok, gpt-5.5) left at its model default bills reasoning
-	// against the output budget, returning a reasoning-only "incomplete"
-	// response or, observed live 2026-08-21 on xai.grok-4.6, running past the
-	// mantle client's 90s HTTP timeout and failing the bench outright at
-	// latency_ms=90008. Non-reasoning providers ignore the field — and so
-	// does the CLASSIC Converse plane, which has no reasoning knob at all,
-	// which is why the budget is ai.BenchGenMaxTokens rather than the old
-	// 128: classic grok-4.6 bills ~180 reasoning tokens before any answer
-	// text, so 128 failed a working model. Budgets bound runaway cost; they
-	// must never fail a working model.
+	// sets it: this probe measures generation latency, and reasoning models
+	// left at their default spend budget on thinking tokens before emitting text.
 	genOpts := ai.GenOpts{MaxTokens: ai.BenchGenMaxTokens, SystemPrompt: "You are a helpful assistant. Be concise.", ReasoningEffort: "none"}
 
 	resp, err := func() (string, error) {
 		switch opts.Provider {
-		case "bedrock":
-			route := ai.ResolveMeasurementRoute(opts.AICfg, opts.ModelID, opts.VaultRoot)
-			g, err := ai.NewBedrockGenerationForRoute(opts.Ctx, ai.ApplyRouteRegion(opts.AICfg.Bedrock, route), route, opts.VaultRoot)
+		case "gemini":
+			g, err := ai.NewGeminiGenerator(opts.Ctx, opts.AICfg.Gemini, opts.ModelID)
 			if err != nil {
 				return "", err
 			}
 			return g.Generate(opts.Ctx, genPrompt, genOpts)
 
-		case "openrouter":
-			key, err := ai.GetAPIKey("openrouter")
-			if err != nil {
-				return "", err
-			}
-			g := ai.NewOpenRouterGenerator(key, opts.ModelID)
-			return g.Generate(opts.Ctx, genPrompt, genOpts)
-
-		case "ollama":
-			endpoint := opts.AICfg.Ollama.Endpoint
-			if endpoint == "" {
-				endpoint = "http://localhost:11434"
-			}
-			g := ai.NewOllamaGenerator(endpoint, opts.ModelID)
+		case "llama-local":
+			g := ai.NewLlamaGenerator(opts.ModelID, opts.AICfg.Llama.GenEndpoint)
 			return g.Generate(opts.Ctx, genPrompt, genOpts)
 
 		default:
+			if ai.IsRemovedProvider(opts.Provider) {
+				return "", fmt.Errorf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", opts.Provider)
+			}
 			return "", fmt.Errorf("unknown provider %q", opts.Provider)
 		}
 	}()
@@ -280,33 +239,24 @@ func RunRAG(opts ProbeOpts) ProbeResult {
 	// Generate
 	var generator ai.GenerationProvider
 	switch opts.Provider {
-	case "bedrock":
-		route := ai.ResolveMeasurementRoute(opts.AICfg, opts.ModelID, opts.VaultRoot)
-		g, err := ai.NewBedrockGenerationForRoute(opts.Ctx, ai.ApplyRouteRegion(opts.AICfg.Bedrock, route), route, opts.VaultRoot)
+	case "gemini":
+		g, err := ai.NewGeminiGenerator(opts.Ctx, opts.AICfg.Gemini, opts.ModelID)
 		if err != nil {
 			return ProbeResult{Probe: "rag", LatencyMs: time.Since(start).Milliseconds(), OK: false, Detail: err.Error()}
 		}
 		generator = g
-	case "openrouter":
-		key, err := ai.GetAPIKey("openrouter")
-		if err != nil {
-			return ProbeResult{Probe: "rag", LatencyMs: time.Since(start).Milliseconds(), OK: false, Detail: err.Error()}
-		}
-		generator = ai.NewOpenRouterGenerator(key, opts.ModelID)
-	case "ollama":
-		endpoint := opts.AICfg.Ollama.Endpoint
-		if endpoint == "" {
-			endpoint = "http://localhost:11434"
-		}
-		generator = ai.NewOllamaGenerator(endpoint, opts.ModelID)
+	case "llama-local":
+		generator = ai.NewLlamaGenerator(opts.ModelID, opts.AICfg.Llama.GenEndpoint)
 	default:
+		if ai.IsRemovedProvider(opts.Provider) {
+			return ProbeResult{Probe: "rag", LatencyMs: time.Since(start).Milliseconds(), OK: false, Detail: fmt.Sprintf("provider %q has been removed; switch to gemini or llama-local via `2nb ai setup` or `2nb config set ai.provider=gemini`", opts.Provider)}
+		}
 		return ProbeResult{Probe: "rag", LatencyMs: time.Since(start).Milliseconds(), OK: false, Detail: fmt.Sprintf("unknown provider %q", opts.Provider)}
 	}
 
 	// Effort "none" for the same latency-measurement rationale as
-	// RunGenerate: the bench must not inherit an always-reasoning mantle
-	// model's default and time out. Production ask keeps the user's
-	// configured reasoning depth; only the bench pins it off.
+	// RunGenerate: production ask keeps the user's configured reasoning depth;
+	// only the bench pins it off.
 	result, err := ai.RAG(opts.Ctx, generator, ragQuestion, chunks, ai.WithReasoningEffort("none"))
 	ms := time.Since(start).Milliseconds()
 	if err != nil {

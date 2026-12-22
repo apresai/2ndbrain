@@ -81,8 +81,8 @@ Derived from `VectorCompat` in `cli/internal/retrieve/compat.go` — that functi
 | Warning the agent sees | Underlying state | Fix |
 |---|---|---|
 | `"semantic search disabled: vault was embedded with Nd vectors but current provider X produces Md"` | Dimension mismatch (switched providers, existing embeddings unusable) | `2nb index --force-reembed` OR switch provider back |
-| `"semantic search disabled: provider X not ready (CODE) — falling back to keyword search"` | The configured provider failed its readiness probe. `CODE` is one of `timeout`, `throttled`, `provider_unreachable`, `bad_credentials`, `access_denied`, `not_found`, `invalid_request`, `unknown` (treat an unrecognized code as `unknown`). The same token appears in `ai status --json` as a trailing `(code)` inside `providers[].reason` when the provider can classify itself; there is no separate code field, and rows for providers that cannot classify carry a plain-language reason with no code. Do not blindly take the last parenthesis: a bedrock row that never reached a probe reads `region not set (ai.bedrock.region)` or `bedrock not registered (check ai.provider setup)`. Match against the known codes and ignore anything else | No immediate fix. BM25 still runs. `timeout`/`throttled`/`provider_unreachable` usually clear on their own; `bad_credentials`/`access_denied` need `2nb ai status`. |
-| `"semantic search disabled: provider X unavailable — falling back to keyword search"` | The same state from a provider that cannot classify its own failure (ollama, openrouter, llama-local today) | Check `2nb ai status`. BM25 still runs. |
+| `"semantic search disabled: provider X not ready (CODE) — falling back to keyword search"` | The configured provider failed its readiness probe. `CODE` is one of `timeout`, `throttled`, `provider_unreachable`, `bad_credentials`, `access_denied`, `not_found`, `invalid_request`, `unknown` (treat an unrecognized code as `unknown`). The same token appears in `ai status --json` as a trailing `(code)` inside `providers[].reason` when the provider can classify itself; there is no separate code field, and rows for providers that cannot classify carry a plain-language reason with no code. Match against the known codes and ignore anything else | No immediate fix. BM25 still runs. `timeout`/`throttled`/`provider_unreachable` usually clear on their own; `bad_credentials`/`access_denied` need `2nb ai status`. |
+| `"semantic search disabled: provider X unavailable — falling back to keyword search"` | The same state from a provider that cannot classify its own failure (`llama-local` today) | Check `2nb ai status`. BM25 still runs. |
 | `"semantic search disabled: no AI provider configured — run '2nb ai setup' to enable"` | Nothing configured | `2nb ai setup` |
 | `"semantic search disabled: embedder X not registered"` | Config names a provider that isn't compiled in | Re-check `ai.provider` in `2nb config show` |
 | Zero warnings, `mode: keyword` anyway | Vault has no embeddings yet | `2nb index` (BM25 works immediately; embeddings backfill) |
@@ -164,25 +164,14 @@ And under a degraded state (actual warning string from `cli/internal/retrieve/co
 $ 2nb search "authentication" --json
 {
   "mode": "keyword",
-  "warnings": ["semantic search disabled: vault was embedded with 1024d vectors but current provider \"openrouter\" produces 768d — run '2nb index --force-reembed' or switch provider back to the one that built this vault"],
+  "warnings": ["semantic search disabled: vault was embedded with 1024d vectors but current provider \"gemini\" produces 768d: run '2nb index --force-reembed' or switch provider back to the one that built this vault"],
   "results": [...]
 }
 ```
 
-**A third, louder case: an unrouted model slot.** When the configured model has several routes (a model can be served on both Bedrock planes and in several regions) and the config names none of them, 2nb REFUSES to pick one rather than invoking the wrong endpoint. This is a configuration error, not a degradation, so the message goes to stderr even under `--porcelain`, and NO provider registers:
+**A third, louder case: a removed legacy provider.** When an existing vault's `config.yaml` still names a removed provider (`bedrock`, `openrouter`, or `ollama`), 2nb returns a migration validation error instructing the user to switch via `2nb ai setup` or `2nb config set ai.provider=gemini`.
 
-```
-error: generation model "xai.grok-4.6" has 2 possible routes and the config names none of them.
-Pick one:
-  2nb config set ai.generation_model xai.grok-4.6@mantle/us-west-2
-  2nb config set ai.generation_model xai.grok-4.6@classic/us-east-1
-
-AI is unavailable until this is set; search falls back to keyword-only.
-```
-
-The consequence for an agent depends on WHICH slot is unrouted, because the embedding slot is resolved first: an embedding-slot refusal registers no provider at all, so `ask` fails and `search` returns `mode: "keyword"`; a generation-slot refusal leaves the embedder registered, so semantic `search` still works and only `ask` fails. Run one of the printed commands verbatim to recover; `2nb models discover` first if an expected route is missing. Note that `doctor` probes models directly rather than through provider init, so it can report healthy while `ask` is refusing.
-
-Agents should be taught to check `warnings[]` and `mode` before assuming hybrid search ran. Match on the stable prefix `"semantic search disabled:"` — the tail of the message includes provider/dim details that change. A second, structurally distinct class also lands in `warnings[]` when the optional rerank stage is enabled and its Bedrock call fails: `"rerank disabled: <error>"` (search still returns, just in the un-reranked hybrid order). Match that stable prefix too if you care whether reranking ran.
+Agents should be taught to check `warnings[]` and `mode` before assuming hybrid search ran. Match on the stable prefix `"semantic search disabled:"` (the tail of the message includes provider/dim details that change). A second, structurally distinct class also lands in `warnings[]` when the optional rerank stage is enabled and its call fails: `"rerank disabled: <error>"` (search still returns, just in the un-reranked hybrid order). Match that stable prefix too if you care whether reranking ran.
 
 ## Test battery design (Phase B)
 
@@ -255,7 +244,7 @@ These aren't in the battery — they go in existing (or new) test files targeted
 - `make test-gui` — includes new vault-switch and polish scripts.
 - `make test-all` — full suite.
 - Manual MCP check: start `2nb mcp-server` against a test vault, confirm sidecar appears in `.2ndbrain/mcp/`, kill it, confirm sidecar cleaned on next spawn. Verifies the battery's `TestBattery_MCPLifecycle` scenario mirrors real behavior.
-- Provider sanity: `2nb ai status` with AWS creds → shows OK. Without → shows actionable fix hint matching the error-recovery playbook text.
+- Provider sanity: `2nb ai status` with Google Gemini credentials (or Local Gemma ready) shows OK. Without credentials, it shows an actionable fix hint matching the error-recovery playbook text.
 
 ## Source-of-truth files (keep in sync)
 
