@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# release-all: the one-command unified release. Version-aligns and ships the
-# CLI (Homebrew formula), the Obsidian plugin (release assets), and the macOS
-# app (notarized cask) in a single run:
+# release-all: the one-command all-local unified release. Version-aligns and
+# ships the CLI (Homebrew formula), the Obsidian plugin (release assets), and
+# the macOS app (notarized cask) in a single run without GitHub Actions:
 #
-#   bump -> changelog/tag/push -> wait for CI -> sign/notarize/publish app -> verify
+#   bump -> changelog/tag/push -> local GoReleaser (CLI + twonb.rb)
+#        -> Obsidian plugin upload -> sign/notarize/publish app -> verify
 #
 # Usage (from the canonical clone; worktrees lack the gitignored sign.env):
 #   make release-all                 # bump-build, full release
@@ -14,6 +15,8 @@
 set -euo pipefail
 
 BUMP="${BUMP:-build}"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
 
 die() {
   echo "error: $*" >&2
@@ -26,6 +29,9 @@ echo "==> Preflight"
 [ -f scripts/sign.env ] || die "scripts/sign.env not found. Run from the canonical clone (worktrees don't carry gitignored signing config); template: scripts/sign.env.example"
 
 command -v create-dmg >/dev/null 2>&1 || die "create-dmg not found (needed to build the installer DMG). Install: brew install create-dmg"
+command -v goreleaser >/dev/null 2>&1 || die "goreleaser not found (needed to build and publish the CLI). Install: brew install goreleaser"
+command -v node >/dev/null 2>&1 || die "node is required (reads the plugin manifest and builds the Obsidian plugin)"
+command -v npm >/dev/null 2>&1 || die "npm is required (builds the Obsidian plugin)"
 
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 [ "$BRANCH" = "main" ] || die "releases run from main (currently on $BRANCH)"
@@ -49,6 +55,12 @@ git fetch origin main --quiet
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || die "main is not in sync with origin/main; pull or push first"
 
 gh auth status >/dev/null 2>&1 || die "gh is not authenticated (gh auth login)"
+TOKEN="$(gh auth token 2>/dev/null || true)"
+[ -n "$TOKEN" ] || die "gh auth token returned empty; run gh auth login"
+
+echo "==> Release guards (skills sync + index generation)"
+make check-skills-sync
+make check-index-generation
 
 if [ "${SKIP_TESTS:-}" != "1" ]; then
   echo "==> Test gate (make test: doc gates + Go tests); SKIP_TESTS=1 to skip on re-runs"
@@ -56,8 +68,6 @@ if [ "${SKIP_TESTS:-}" != "1" ]; then
 else
   echo "==> Test gate SKIPPED (SKIP_TESTS=1)"
 fi
-
-command -v node >/dev/null || die "node is required (reads the plugin manifest for the version-parity check)"
 
 # --- bump ---------------------------------------------------------------------
 case "$BUMP" in
@@ -81,12 +91,10 @@ echo "==> Releasing v${VERSION}"
 MANIFEST_VERSION=$(node -p "require('./plugins/obsidian-2ndbrain/manifest.json').version")
 [ "$MANIFEST_VERSION" = "$VERSION" ] || die "plugin manifest ($MANIFEST_VERSION) != VERSION ($VERSION). Run 'make version-plugin' (it refuses downgrades; see set-version)."
 
-# --- CI half: changelog, commit, tag, push (existing target) -------------------
-# Resume support: a previous run that failed after tagging (CI red, or a
-# notarization hiccup in release-app) left tag v$VERSION at HEAD. In that
-# case skip the tag step and continue: the CI watch below re-checks the run
-# (rerun a red one with `gh run rerun <id> --failed` first), then release-app
-# and verification re-run idempotently.
+# --- changelog, commit, tag, push --------------------------------------------
+# Resume support: a previous run that failed after tagging (a GoReleaser error,
+# plugin upload issue, or notarization hiccup in release-app) left tag
+# v$VERSION at HEAD. In that case skip the tag step and continue idempotently.
 if git rev-parse -q --verify "refs/tags/v${VERSION}" >/dev/null; then
   if [ "$(git rev-parse "v${VERSION}^{commit}")" = "$(git rev-parse HEAD)" ]; then
     echo "==> Tag v${VERSION} already exists at HEAD; resuming a previous run (skipping tag/push)"
@@ -97,35 +105,74 @@ else
   make release
 fi
 
-# --- wait for the tag's CI run -------------------------------------------------
-echo "==> Waiting for the release workflow on v${VERSION}"
-RUN_ID=""
-for _ in $(seq 1 18); do
-  RUN_ID=$(gh run list --workflow=release.yml --limit 10 \
-    --json databaseId,headBranch \
-    --jq "[.[] | select(.headBranch == \"v${VERSION}\") | .databaseId] | first // empty")
-  [ -n "$RUN_ID" ] && break
-  sleep 10
+# --- local CLI release via GoReleaser (binaries + release + twonb.rb) --------
+echo "==> Checking whether CLI release v${VERSION} is already published"
+EXISTING_ASSETS=$(gh release view "v${VERSION}" --json assets --jq '[.assets[].name] | join(" ")' 2>/dev/null || true)
+EXISTING_FORMULA=$(gh api -H "Accept: application/vnd.github.raw" repos/apresai/homebrew-tap/contents/twonb.rb 2>/dev/null | grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+' || true)
+
+CLI_READY=1
+for cli_asset in \
+  "2nb_${VERSION}_Darwin_arm64.tar.gz" \
+  "2nb_${VERSION}_Darwin_x86_64.tar.gz"; do
+  case " $EXISTING_ASSETS " in
+    *" $cli_asset "*) ;;
+    *) CLI_READY=0 ;;
+  esac
 done
-[ -n "$RUN_ID" ] || die "no release.yml run appeared for v${VERSION} after 3 minutes; check https://github.com/apresai/2ndbrain/actions"
+if [ "$EXISTING_FORMULA" != "$VERSION" ]; then
+  CLI_READY=0
+fi
 
-echo "==> Watching run ${RUN_ID} (CLI binaries + formula + plugin assets)"
-gh run watch "$RUN_ID" --exit-status --interval 15 \
-  || die "CI release failed. Inspect: gh run view ${RUN_ID} --log-failed
-Then rerun the red jobs:        gh run rerun ${RUN_ID} --failed
-And resume this release:        make release-all BUMP=none SKIP_TESTS=1"
+if [ "$CLI_READY" = "1" ]; then
+  echo "==> CLI release v${VERSION} and twonb.rb already published; skipping GoReleaser"
+else
+  echo "==> Running GoReleaser locally (CLI binaries + GitHub release + twonb.rb)"
+  (
+    GORELEASER_ARGS=(release --clean)
+    [ "${SKIP_TESTS:-}" = "1" ] && GORELEASER_ARGS+=(--skip=before)
+    env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS \
+        -u GOOGLE_CLOUD_PROJECT -u GCLOUD_PROJECT -u CLOUDSDK_CORE_PROJECT \
+        2NB_SKIP_KEYCHAIN=1 \
+        GITHUB_TOKEN="$TOKEN" HOMEBREW_TAP_TOKEN="$TOKEN" \
+        goreleaser "${GORELEASER_ARGS[@]}"
+  )
+fi
 
-# --- local half: sign, notarize, publish app + cask ----------------------------
+# --- local Obsidian plugin build and upload (idempotent via --clobber) -------
+echo "==> Building and uploading Obsidian plugin assets for v${VERSION}"
+(
+  cleanup_plugin() {
+    cd "$REPO_ROOT"
+    git checkout -- plugins/obsidian-2ndbrain/versions.json >/dev/null 2>&1 || true
+    git ls-files --error-unmatch plugins/obsidian-2ndbrain/main.js >/dev/null 2>&1 || rm -f plugins/obsidian-2ndbrain/main.js
+  }
+  trap cleanup_plugin EXIT
+
+  cd "$REPO_ROOT/plugins/obsidian-2ndbrain"
+  npm ci
+  npm run build
+  node -e "const m=require('./manifest.json');const fs=require('fs');let v={};try{v=require('./versions.json')}catch(e){}v[m.version]=m.minAppVersion;fs.writeFileSync('versions.json', JSON.stringify(v,null,2)+'\n')"
+
+  cd "$REPO_ROOT"
+  gh release upload "v${VERSION}" \
+    plugins/obsidian-2ndbrain/manifest.json \
+    plugins/obsidian-2ndbrain/main.js \
+    plugins/obsidian-2ndbrain/styles.css \
+    plugins/obsidian-2ndbrain/versions.json \
+    --clobber
+)
+
+# --- local macOS app: sign, notarize, publish app + cask ---------------------
 echo "==> macOS app: sign, notarize, publish (make release-app)"
 make release-app
 
-# --- verify --------------------------------------------------------------------
+# --- verify ------------------------------------------------------------------
 echo "==> Verifying release v${VERSION}"
 ASSETS=$(gh release view "v${VERSION}" --json assets --jq '[.assets[].name] | join(" ")')
 for needed in \
   "2nb_${VERSION}_Darwin_arm64.tar.gz" \
   "2nb_${VERSION}_Darwin_x86_64.tar.gz" \
-  "manifest.json" "main.js" "styles.css" \
+  "manifest.json" "main.js" "styles.css" "versions.json" \
   "SecondBrain-${VERSION}-arm64.dmg"; do
   case " $ASSETS " in
     *" $needed "*) ;;

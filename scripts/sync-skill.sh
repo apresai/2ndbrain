@@ -15,8 +15,8 @@
 # Modes:
 #   sync-skill.sh            copy the source over each mirror (default)
 #   sync-skill.sh --check    diff each mirror against the source; exit 1 on any
-#                            drift (used as the CI gate, mirroring the
-#                            plugin-manifest-vs-VERSION guard in release.yml).
+#                            drift (used as the release gate, mirroring the
+#                            plugin-manifest-vs-VERSION guard in scripts/release-all.sh).
 #
 set -euo pipefail
 

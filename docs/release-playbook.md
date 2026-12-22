@@ -1,6 +1,6 @@
 # Release Playbook
 
-The complete release mechanics for 2ndbrain: how the version is stamped across the three products, when a release must flag a reindex, and how the two-step release pipeline ships the CLI, the Obsidian plugin, and the signed, notarized macOS app. This document is the source of record for release process; `CLAUDE.md` points here.
+The complete release mechanics for 2ndbrain: how the version is stamped across the three products, when a release must flag a reindex, and how the all-local release pipeline ships the CLI, the Obsidian plugin, and the signed, notarized macOS app. This document is the source of record for release process; `CLAUDE.md` points here.
 
 ## Versioning
 
@@ -8,7 +8,7 @@ Format: `major.minor.build`. Single source of truth: the `VERSION` file at the r
 
 - **Go CLI**: `cli/Makefile` injects it via LDFLAGS into `internal/cli.Version`.
 - **Swift app**: the build generates `app/Sources/SecondBrain/Version.swift` from it. Never edit that file by hand.
-- **Obsidian plugin**: `manifest.json`, `package.json`, and `package-lock.json` are synced from it by `make version-plugin` (versions aligned from 0.8.0 onward). Release CI fails if the manifest drifts from `VERSION`. The sync refuses to lower the plugin version, because Obsidian and BRAT only see increases as updates.
+- **Obsidian plugin**: `manifest.json`, `package.json`, and `package-lock.json` are synced from it by `make version-plugin` (versions aligned from 0.8.0 onward). `scripts/release-all.sh` fails before tagging if the manifest drifts from `VERSION`. The sync refuses to lower the plugin version, because Obsidian and BRAT only see increases as updates.
 
 Bump targets (root `Makefile`):
 
@@ -30,7 +30,7 @@ When a release changes indexing or embedding LOGIC (chunk boundaries, chunk-to-v
 
 The counters are stamped into the index DB's `meta` table on a full index or force-reembed (`vault.StampAfterIndex`) and compared at runtime by `vault.CheckIndexFreshness`, which surfaces `upgrade_reindex_recommended` / `upgrade_reembed_recommended` through `derivePortability`, so `vault status`, `ai status`, and `config doctor` all prompt the fix. Always prompt, never auto-spend.
 
-`make check-index-generation` runs in release CI and fails if a watched indexing/embedding/resolution file changed since the last tag without a generation bump. Either bump the appropriate constant, or add a `Reindex-Not-Needed: <reason>` commit trailer when the change genuinely needs no reindex.
+`make check-index-generation` runs inside `make release-all` (before bumping or tagging) and fails if a watched indexing/embedding/resolution file changed since the last tag without a generation bump. Either bump the appropriate constant, or add a `Reindex-Not-Needed: <reason>` commit trailer when the change genuinely needs no reindex.
 
 When you bump a generation, add a warning line to the CHANGELOG ("reindex recommended: `2nb index --force-reembed`") so it also lands in the release notes.
 
@@ -49,15 +49,14 @@ The machine-readable release contract lives in `.release.yaml` at the repo root:
 
 ## Pipeline
 
-**`make release-all`** is the front door: one command (canonical clone only; needs the gitignored `scripts/sign.env`) that runs the test gate, bumps (`BUMP=build|minor|major|none`), tags, waits for CI, then signs, notarizes, and publishes the app plus cask, and verifies every product shipped at one version (`scripts/release-all.sh`). The underlying steps remain available individually.
-
-A release is **two steps**: CI ships the CLI and plugin; the macOS app is signed, notarized, and published from the maintainer's machine (signing keys never leave it and never enter CI).
+**`make release-all`** is the all-local front door: one command (canonical clone only; needs gitignored `scripts/sign.env`, `goreleaser`, `node`, `npm`, `create-dmg`, and authenticated `gh`) that runs preflight guards and the test gate, bumps (`BUMP=build|minor|major|none`), tags, runs GoReleaser locally for the CLI and `twonb.rb` formula, builds and uploads the Obsidian plugin, signs, notarizes, and publishes the app plus cask, and verifies all 7 release assets and tap versions match (`scripts/release-all.sh`). Releases do not depend on GitHub Actions, so hosted macOS runner capacity outages cannot block a release. The underlying steps remain available individually.
 
 1. `make bump-build` (or `bump-minor` / `bump-major`): increment `VERSION`, regenerate `Version.swift`, sync the plugin version files.
-2. `make release`: updates `CHANGELOG.md`, commits, tags `v<VERSION>`, pushes the tag. `scripts/update-changelog.sh` builds that entry from human-authored content wherever it exists, and only falls back to a commit summarizer when there is none. Hand-curated `[Unreleased]` entries are folded in as written; an explicit changes file (the optional second argument) is additive to them, both being human-authored. The summarizer runs ONLY when neither exists: it and curated entries describe the same commits, so letting both contribute produces one entry that says everything twice under duplicate headings, which is what shipped in 0.20.0. Whichever path supplies the content, `[Unreleased]` is reset to its placeholder and the entry is echoed back as written. Guarded by `tests/changelog-script-test.sh`, which runs in `make test` (so every `make release-all`) and `make test-release-script`.
-3. GitHub Actions (`.github/workflows/release.yml`) on tag push: macos-latest, `CGO_ENABLED=0` (pure-Go modernc). GoReleaser builds the CLI for arm64 and x86_64 from one runner (no C toolchain, so x86_64 genuinely builds; the old CGO setup silently emitted arm64 for the amd64 target) and pushes formula `twonb.rb` to `apresai/homebrew-tap`; the workflow also builds and uploads the Obsidian plugin assets and maintains the `2nb` formula alias. **CI does NOT build the macOS app or the cask.**
-4. `make release-app`: local, after the CI release exists. Detailed below.
-5. `make release-local`: local CLI-only release (no app, no notarization).
+2. `make release`: updates `CHANGELOG.md`, commits, tags `v<VERSION>`, pushes `main` and the tag. `scripts/update-changelog.sh` builds that entry from human-authored content wherever it exists, and only falls back to a commit summarizer when there is none. Hand-curated `[Unreleased]` entries are folded in as written; an explicit changes file (the optional second argument) is additive to them, both being human-authored. The summarizer runs ONLY when neither exists: it and curated entries describe the same commits, so letting both contribute produces one entry that says everything twice under duplicate headings, which is what shipped in 0.20.0. Whichever path supplies the content, `[Unreleased]` is reset to its placeholder and the entry is echoed back as written. Guarded by `tests/changelog-script-test.sh`, which runs in `make test` (so every `make release-all`) and `make test-release-script`.
+3. **Local GoReleaser** (`scripts/release-all.sh`): runs `goreleaser release --clean` with hermetic test env vars (`GEMINI_API_KEY`, `GOOGLE_API_KEY`, and GCP project vars unset; `2NB_SKIP_KEYCHAIN=1`) and passes `gh auth token` as both `GITHUB_TOKEN` and `HOMEBREW_TAP_TOKEN`. Pure-Go `CGO_ENABLED=0` builds both `darwin/arm64` and `darwin/amd64`, publishes the GitHub release `v<VERSION>`, and updates `twonb.rb` in `apresai/homebrew-tap`. Skips automatically on resume if both CLI tarballs and `twonb.rb` already match `VERSION`.
+4. **Local Obsidian plugin build and upload** (`scripts/release-all.sh`): runs `npm ci && npm run build` inside `plugins/obsidian-2ndbrain`, updates `versions.json`, uploads `manifest.json`, `main.js`, `styles.css`, and `versions.json` with `--clobber`, and restores `versions.json` (plus removes untracked `main.js`) via an `EXIT` trap so the tree stays clean.
+5. `make release-app`: local macOS app build, Developer ID sign, notarization, DMG, and cask update. Detailed below.
+6. `make release-local`: local CLI-only release (uses `gh auth token` and hermetic env unsets; no plugin, no app, no notarization).
 
 ### `make release-app` in detail
 
@@ -85,11 +84,11 @@ Signing config is read from `scripts/sign.env` (gitignored; template at `scripts
 
 ### Key files
 
-`.goreleaser.yaml`, `.github/workflows/release.yml`, `scripts/release-app-local.sh`, `build/release-state-<VERSION>.json` (gitignored per-version checkpoint state: pending notarization submission ids keyed to artifact sha256), `scripts/make-dmg.sh` (branded DMG builder, shared with `make package-app`), `app/Resources/dmg-background.{svg,png}` (the installer window art), `scripts/sign.env.example`, `casks/secondbrain.rb.tmpl` (with `CASK_VERSION` / `CASK_SHA256` tokens), `scripts/update-changelog.sh`, `CHANGELOG.md`.
+`.goreleaser.yaml`, `scripts/release-all.sh`, `scripts/release-app-local.sh`, `build/release-state-<VERSION>.json` (gitignored per-version checkpoint state: pending notarization submission ids keyed to artifact sha256), `scripts/make-dmg.sh` (branded DMG builder, shared with `make package-app`), `app/Resources/dmg-background.{svg,png}` (the installer window art), `scripts/sign.env.example`, `casks/secondbrain.rb.tmpl` (with `CASK_VERSION` / `CASK_SHA256` tokens), `scripts/update-changelog.sh`, `CHANGELOG.md`.
 
-### CI secrets
+### Auth and signing
 
-The `apresai` GitHub environment provides `HOMEBREW_TAP_TOKEN` (a PAT for `apresai/homebrew-tap`). No code-signing secrets live in CI; signing is local only.
+Releases run locally using your authenticated `gh` session (`gh auth token`, with `repo` access to `apresai/2ndbrain` and `apresai/homebrew-tap`) for GoReleaser, release asset uploads, and tap updates. No release or signing secrets live in GitHub Actions.
 
 ## Distribution model
 
