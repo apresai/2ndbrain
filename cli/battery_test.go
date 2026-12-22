@@ -86,8 +86,8 @@ func runWithHome(t *testing.T, home string, args ...string) (string, int) {
 
 // setObsidianOpenVault writes a minimal Obsidian registry under home marking
 // vaultPath as the open vault, so a bare `2nb` (no --vault) resolves it via the
-// authoritative Obsidian rung — the model where the active vault is whatever
-// Obsidian has open. macOS path (CI runs on macos-latest).
+// authoritative Obsidian rung (the model where the active vault is whatever
+// Obsidian has open). Uses the macOS Obsidian registry path.
 func setObsidianOpenVault(t *testing.T, home, vaultPath string) {
 	t.Helper()
 	dir := filepath.Join(home, "Library", "Application Support", "obsidian")

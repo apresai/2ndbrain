@@ -67,7 +67,7 @@ Pure logic tests (string parsing, classification heuristics) that don't call any
 
 1. Create a feature branch from `main`
 2. Write tests for new functionality
-3. Run `make test` and ensure all tests pass. CI runs `go vet` plus `make -C cli test` on macOS with **no credentials** (`.github/workflows/ci.yml`), so any test needing a provider must skip there rather than fail
+3. Run `make test` (or `make check`) and ensure all checks pass. It runs `go vet ./...`, the hermetic credential-free `make -C cli test` suite, and the doc and release-script gates locally, so any test needing a provider must skip there rather than fail
 4. Keep commits focused — one logical change per commit
 5. Open a PR with a clear description of what and why
 

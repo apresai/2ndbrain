@@ -601,7 +601,7 @@ Export back to Obsidian anytime:
 ```bash
 make build          # CLI + macOS app
 make install        # CLI to /usr/local/bin, app to ~/Applications
-make test           # Go unit tests
+make test           # go vet, hermetic Go tests, doc gates, and script tests (alias: make check)
 make test-battery   # Golden-path E2E battery (vault, CRUD, index, MCP, skills)
 make test-swift     # Swift unit tests (JSON decoding, parsing, wizard logic)
 make test-gui       # GUI tests (AppleScript automation)
@@ -610,7 +610,7 @@ make test-all       # Go + battery + Swift + GUI
 
 Requires Go 1.26+ (the CLI is pure-Go, no CGO); macOS 14+ for the Swift app.
 
-The Go suite runs on every pull request (`.github/workflows/ci.yml`) with **no credentials**: tests that need an AI provider skip themselves when one is not reachable, so a green run proves the code, not the maintainer's AWS account. Running `make test` locally with credentials configured simply runs more of it.
+`make test` (alias `make check`) runs `go vet ./...`, the hermetic credential-free Go test suite (`make -C cli test`), and the doc and release-script gates locally. Tests that need an AI provider skip themselves when one is not reachable; run `make test-live` when you want to exercise live provider endpoints with credentials configured.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 

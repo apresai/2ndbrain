@@ -9,8 +9,8 @@ import (
 )
 
 // writeObsidianRegistryForTest writes an obsidian.json (under the temp HOME)
-// whose single vault, flagged open, is openVaultPath. macOS path — the suite
-// runs on macOS (CI is macos-latest), where the Obsidian-native feature is used.
+// whose single vault, flagged open, is openVaultPath. Uses the macOS Obsidian
+// registry path, where the Obsidian-native feature is used.
 func writeObsidianRegistryForTest(t *testing.T, openVaultPath string) {
 	t.Helper()
 	home, err := os.UserHomeDir()
