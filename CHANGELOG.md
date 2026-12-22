@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+(empty - ready for next release)
+
+## [0.25.0] - 2026-12-22
+
 ### Added
 - **Live Gemini 4 elemental model discovery and configuration.** `2nb models discover --provider gemini` probes Google's Developer API (`v1beta`) and Vertex AI (`v1beta1`) through the 24h discovery cache and lists all GenAI-capable models sorted newest-first by release date, including the elemental Gemini 4 lineup (`gemini-helium`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, and Developer API alias `gemini-4-helium`). Added `gemini-helium` and `gemini-4-neon` to the built-in catalog, updated `gemini-4-carbon` pricing, marked `gemini-4-argon` deprecated (routes to Carbon at Carbon rates), and added per-model thinking depth support (`minimal` on Helium and flash-lite; `xhigh` on Hydrogen, Helium, and Neon; `high` cap on Carbon and Argon).
 - **One-step model switching and atomic multi-key config writes.** Added `2nb models use <model-id>` (`--provider`, `--type`, `--thinking`, `--dimensions`, `--test`, `--scope`) to probe, persist discovered models, clamp incompatible Gemini thinking depths, and activate a model in one command. `2nb config set` now accepts atomic multi-key `k1=v1 k2=v2 ...` pairs with staged rollback on validation error.
