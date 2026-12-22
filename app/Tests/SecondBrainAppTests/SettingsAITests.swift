@@ -91,8 +91,9 @@ func geminiCatalogModels() {
     #expect(GeminiSettingsCatalog.defaultGenerationModel == "gemini-4-hydrogen")
     #expect(GeminiSettingsCatalog.defaultEmbeddingModel == "gemini-embedding-2")
     #expect(GeminiSettingsCatalog.generationModels.map(\.id) == [
+        "gemini-helium",
+        "gemini-4-neon",
         "gemini-4-hydrogen",
-        "gemini-4-argon",
         "gemini-4-carbon",
     ])
     #expect(GeminiSettingsCatalog.embeddingModels.map(\.id) == [
@@ -101,9 +102,17 @@ func geminiCatalogModels() {
     ])
 }
 
-@Test("GeminiSettingsCatalog gates Extra High (xhigh) thinking strictly to Gemini 4 Hydrogen")
+@Test("GeminiSettingsCatalog gates minimal and Extra High (xhigh) thinking per elemental model")
 func geminiThinkingLevelGating() {
     #expect(GeminiSettingsCatalog.validThinkingLevels(for: "gemini-4-hydrogen").map(\.id)
+        == ["", "low", "medium", "high", "xhigh"])
+    #expect(GeminiSettingsCatalog.validThinkingLevels(for: "gemini-helium").map(\.id)
+        == ["", "minimal", "low", "medium", "high", "xhigh"])
+    #expect(GeminiSettingsCatalog.validThinkingLevels(for: "gemini-4-helium").map(\.id)
+        == ["", "minimal", "low", "medium", "high", "xhigh"])
+    #expect(GeminiSettingsCatalog.validThinkingLevels(for: "gemini-4-neon").map(\.id)
+        == ["", "low", "medium", "high", "xhigh"])
+    #expect(GeminiSettingsCatalog.validThinkingLevels(for: "gemini-4-lithium").map(\.id)
         == ["", "low", "medium", "high", "xhigh"])
     #expect(GeminiSettingsCatalog.validThinkingLevels(for: "gemini-4-argon").map(\.id)
         == ["", "low", "medium", "high"])
@@ -111,10 +120,61 @@ func geminiThinkingLevelGating() {
         == ["", "low", "medium", "high"])
 
     #expect(GeminiSettingsCatalog.sanitizedThinking("xhigh", for: "gemini-4-hydrogen") == "xhigh")
+    #expect(GeminiSettingsCatalog.sanitizedThinking("xhigh", for: "gemini-helium") == "xhigh")
+    #expect(GeminiSettingsCatalog.sanitizedThinking("xhigh", for: "gemini-4-neon") == "xhigh")
     #expect(GeminiSettingsCatalog.sanitizedThinking("xhigh", for: "gemini-4-argon") == "high")
     #expect(GeminiSettingsCatalog.sanitizedThinking("xhigh", for: "gemini-4-carbon") == "high")
+    #expect(GeminiSettingsCatalog.sanitizedThinking("minimal", for: "gemini-helium") == "minimal")
+    #expect(GeminiSettingsCatalog.sanitizedThinking("none", for: "gemini-helium") == "minimal")
     #expect(GeminiSettingsCatalog.sanitizedThinking("none", for: "gemini-4-hydrogen") == "low")
+    #expect(GeminiSettingsCatalog.sanitizedThinking("minimal", for: "gemini-4-neon") == "low")
     #expect(GeminiSettingsCatalog.sanitizedThinking("bogus", for: "gemini-4-hydrogen") == "")
+}
+
+@Test("GeminiSettingsCatalog merges discovered models without duplicating builtins")
+func geminiCatalogMergesDiscovered() {
+    let discovered = [
+        DiscoveredGeminiModel(
+            id: "gemini-helium", name: "Gemini Helium", provider: "gemini", type: "generation",
+            contextLength: 1_048_576, releaseDate: "2026-12-18", tier: "verified",
+            recommended: true, notes: nil, priceIn: 1.5, priceOut: 7.5
+        ),
+        DiscoveredGeminiModel(
+            id: "gemini-4-lithium", name: "Gemini 4 Lithium", provider: "gemini", type: "generation",
+            contextLength: 1_048_576, releaseDate: "2027-01-10", tier: "unverified",
+            recommended: false, notes: "elemental preview", priceIn: nil, priceOut: nil
+        ),
+    ]
+    let merged = GeminiSettingsCatalog.mergedGenerationModels(discovered: discovered)
+    #expect(merged.filter { $0.id == "gemini-helium" }.count == 1)
+    let lithium = merged.first { $0.id == "gemini-4-lithium" }
+    #expect(lithium?.title == "Gemini 4 Lithium (Discovered)")
+    #expect(lithium?.subtitle.contains("2027-01-10") == true)
+}
+
+@Test("VaultConfigSnapshot decodes config show --json in one call")
+func vaultConfigSnapshotDecodes() throws {
+    let json = """
+    {
+      "vault_root": "/tmp/v",
+      "vault_dir": "/tmp/v/.2ndbrain",
+      "vault_name": "test",
+      "config": {
+        "ai": {
+          "dimensions": 512,
+          "task_preset": "qa",
+          "reasoning_effort": "xhigh",
+          "gemini": { "project": "my-proj", "location": "us-east4" }
+        }
+      }
+    }
+    """.data(using: .utf8)!
+    let snap = try JSONDecoder().decode(VaultConfigSnapshot.self, from: json)
+    #expect(snap.config.ai.dimensions == 512)
+    #expect(snap.config.ai.taskPreset == "qa")
+    #expect(snap.config.ai.reasoningEffort == "xhigh")
+    #expect(snap.config.ai.gemini?.project == "my-proj")
+    #expect(snap.config.ai.gemini?.location == "us-east4")
 }
 
 // MARK: - Google Regions & Gemini Guidance
@@ -141,6 +201,14 @@ func googleRegionsRisk() {
         return
     }
     #expect(text.contains("Vertex AI"))
+
+    let heliumEU = GoogleRegions.risk(forRegion: "europe-west1", embeddingModel: "gemini-embedding-2", generationModel: "gemini-helium")
+    guard case .breaks(let heliumMsg) = heliumEU else {
+        Issue.record("expected .breaks for gemini-helium in europe-west1, got \(heliumEU)")
+        return
+    }
+    #expect(heliumMsg.contains("global and us"))
+    #expect(GoogleRegions.risk(forRegion: "us-central1", embeddingModel: "gemini-embedding-2", generationModel: "gemini-helium") == .safe)
 }
 
 @Test("ModelAccessPresentation maps Gemini access_denied and permission_denied to Vertex AI console URL")

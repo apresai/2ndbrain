@@ -25,6 +25,7 @@ package ai
 //     that has genuinely never seen them.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -118,8 +119,50 @@ func discoverySourceAge(source, region, path string, pathErr error) DiscoverySou
 	return a
 }
 
+// DiscoveryCacheAgesForConfig reports cache freshness across Gemini (when
+// enabled and either configured or already cached) and Bedrock (when enabled).
+func DiscoveryCacheAgesForConfig(cfg AIConfig) []DiscoverySourceAge {
+	var out []DiscoverySourceAge
+	if !cfg.Gemini.Disabled {
+		path, regionTag, err := geminiDiscoveryCachePath(cfg.Gemini)
+		age := discoverySourceAge("gemini", regionTag, path, err)
+		if age.Exists || CheckGeminiCredentials(context.Background(), cfg.Gemini) {
+			out = append(out, age)
+		}
+	}
+	if !cfg.Bedrock.Disabled {
+		out = append(out, DiscoveryCacheAges(cfg.Bedrock)...)
+	}
+	return out
+}
+
+// InvalidateDiscoveryCacheForConfig removes cached Gemini and Bedrock listings
+// for cfg while preserving the seen baseline.
+func InvalidateDiscoveryCacheForConfig(cfg AIConfig) ([]string, error) {
+	var removed []string
+	var firstErr error
+	if path, _, pathErr := geminiDiscoveryCachePath(cfg.Gemini); pathErr == nil {
+		discoveryCacheMu.Lock()
+		err := os.Remove(path)
+		discoveryCacheMu.Unlock()
+		switch {
+		case err == nil:
+			removed = append(removed, path)
+		case os.IsNotExist(err):
+		case firstErr == nil:
+			firstErr = err
+		}
+	}
+	bRemoved, bErr := InvalidateDiscoveryCache(cfg.Bedrock)
+	removed = append(removed, bRemoved...)
+	if firstErr == nil {
+		firstErr = bErr
+	}
+	return removed, firstErr
+}
+
 // InvalidateDiscoveryCache deletes this profile's discovery cache files
-// (classic per included region, mantle per documented mantle region) and
+// (classic per walked Bedrock region, mantle per documented mantle region) and
 // returns the paths actually removed. Missing files are not errors. After
 // this, a CACHED discovery read-through finds nothing fresh, performs the
 // live walk, and re-warms the cache (which a DiscoverCached:false walk would
@@ -127,7 +170,7 @@ func discoverySourceAge(source, region, path string, pathErr error) DiscoverySou
 // the NEW/GONE diff baseline, not a cache of vendor state.
 func InvalidateDiscoveryCache(cfg BedrockConfig) ([]string, error) {
 	var paths []string
-	for _, region := range ResolveBedrockRegions(cfg) {
+	for _, region := range BedrockDiscoveryRegions(cfg) {
 		if p, err := classicDiscoveryCachePathForRegion(cfg, region); err == nil {
 			paths = append(paths, p)
 		}

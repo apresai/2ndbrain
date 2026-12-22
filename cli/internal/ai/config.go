@@ -52,8 +52,9 @@ type AIConfig struct {
 	// for the active provider; resolved via ResolveEmbedConcurrency.
 	EmbedConcurrency int `yaml:"embed_concurrency,omitempty" json:"embed_concurrency,omitempty"`
 	// ReasoningEffort is the thinking depth a reasoning-capable generation model
-	// spends on a production request: "none", "low", "medium", "high", or
-	// "xhigh" (Gemini 4 Hydrogen; capped at "high" on other reasoning models).
+	// spends on a production request: "none", "minimal", "low", "medium",
+	// "high", or "xhigh" (minimal on Gemini Helium; xhigh on Hydrogen, Helium,
+	// and Neon; capped at "high" on Carbon/Argon).
 	// Empty (the default) lets the model apply its own default. Read by Gemini
 	// and Bedrock Mantle models. Resolved via ResolveReasoningEffort.
 	ReasoningEffort string           `yaml:"reasoning_effort,omitempty" json:"reasoning_effort,omitempty"`
@@ -249,7 +250,7 @@ func (c AIConfig) ResolveEmbedConcurrency(provider string) int {
 // ReasoningEfforts is the accepted set of ai.reasoning_effort values, in
 // increasing depth. Empty is also accepted by config set and means "leave it
 // to the model", which is why it is not a member here.
-var ReasoningEfforts = []string{"none", "low", "medium", "high", "xhigh"}
+var ReasoningEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh"}
 
 // IsValidReasoningEffort reports whether v names a reasoning depth, ignoring
 // surrounding space and case. Empty is deliberately NOT valid: callers handle

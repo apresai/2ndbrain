@@ -340,11 +340,12 @@ func wrapMCPMetric(mdb *metrics.DB, op, version string, fn server.ToolHandlerFun
 		if err != nil {
 			errMsg = err.Error()
 		}
+		ok := err == nil && (result == nil || !result.IsError)
 		_ = mdb.Record(metrics.Operation{
 			Operation:          op,
 			Source:             "mcp",
 			DurationMs:         time.Since(start).Milliseconds(),
-			OK:                 err == nil,
+			OK:                 ok,
 			Error:              errMsg,
 			CLIVersion:         version,
 			InputTokens:        detail.InputTokens,

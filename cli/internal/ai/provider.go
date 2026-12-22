@@ -249,6 +249,9 @@ type ModelInfo struct {
 
 	// Tier indicates whether 2nb has a verified harness for this model.
 	Tier ModelTier `json:"tier,omitempty" yaml:"tier,omitempty"`
+	// ReleaseDate is the model's known or inferred release date (YYYY-MM-DD)
+	// when available, used to sort discovered Gemini models newest first.
+	ReleaseDate string `json:"release_date,omitempty" yaml:"release_date,omitempty"`
 	// Recommended marks a curated pick: the short list of models 2nb suggests
 	// per provider. Orthogonal to Tier (harness trust): a builtin entry can be
 	// verified but not recommended (a superseded version), and a recommended

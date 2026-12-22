@@ -33,12 +33,21 @@ enum GoogleRegions {
         case unverifiable(String)
     }
 
-    /// What switching to `region` would do to the active embedding model.
+    /// What switching to `region` would do to the active embedding and generation models.
     static func risk(forRegion region: String, embeddingModel: String?) -> ChangeRisk {
+        risk(forRegion: region, embeddingModel: embeddingModel, generationModel: nil)
+    }
+
+    static func risk(forRegion region: String, embeddingModel: String?, generationModel: String?) -> ChangeRisk {
         guard let embeddingModel, !embeddingModel.isEmpty else {
             return .unverifiable("2ndbrain could not read your active embedding model, so it cannot check whether \(region) can serve it. Ensure your chosen GCP region has Vertex AI foundation model access enabled.")
         }
-        // Most Gemini models (gemini-embedding-2, gemini-embedding-001, gemini-4-hydrogen, gemini-4-argon, gemini-4-carbon, etc.)
+        let gen = (generationModel ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let reg = region.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if (gen == "gemini-helium" || gen == "gemini-4-helium") && reg.hasPrefix("europe-") {
+            return .breaks("Gemini Helium is available in global and us regions only (not \(region)). Choose a US region such as us-central1 or switch your generation model before moving to \(region).")
+        }
+        // Other Gemini models (gemini-embedding-2, gemini-embedding-001, gemini-4-hydrogen, gemini-4-neon, gemini-4-carbon, etc.)
         // are globally available across standard Vertex AI regions.
         return .safe
     }

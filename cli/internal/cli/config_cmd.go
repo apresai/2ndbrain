@@ -48,9 +48,11 @@ falls through to the active embedding model's recommendation.`,
 }
 
 var configSetCmd = &cobra.Command{
-	Use:   "set <key> <value>",
-	Short: "Set a configuration value",
-	Args:  cobra.ExactArgs(2),
+	Use:   "set <key> <value> | set <k1=v1> [k2=v2 ...]",
+	Short: "Set one or more configuration values atomically",
+	Long: `Set a single key with "2nb config set <key> <value>", or set multiple
+keys in one atomic vault open and save using "2nb config set k1=v1 k2=v2 ...".`,
+	Args: cobra.MinimumNArgs(1),
 	ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		// Only complete the first positional (the key). The value half
 		// is free-form and depends on the key chosen.
@@ -153,7 +155,27 @@ func runConfigGet(cmd *cobra.Command, args []string) error {
 	return nil
 }
 
+func parseConfigSetPairs(args []string) ([]ConfigSetResult, error) {
+	if len(args) == 2 && !strings.Contains(args[0], "=") {
+		return []ConfigSetResult{{Key: args[0], Value: args[1]}}, nil
+	}
+	pairs := make([]ConfigSetResult, 0, len(args))
+	for _, arg := range args {
+		k, v, ok := strings.Cut(arg, "=")
+		if !ok || strings.TrimSpace(k) == "" {
+			return nil, exitWithError(ExitValidation, fmt.Sprintf("expected <key> <value> or key=value pair(s), got %q", arg))
+		}
+		pairs = append(pairs, ConfigSetResult{Key: strings.TrimSpace(k), Value: v})
+	}
+	return pairs, nil
+}
+
 func runConfigSet(cmd *cobra.Command, args []string) error {
+	pairs, err := parseConfigSetPairs(args)
+	if err != nil {
+		return err
+	}
+
 	v, err := openVaultAndSetActive()
 	if err != nil {
 		return err
@@ -161,61 +183,77 @@ func runConfigSet(cmd *cobra.Command, args []string) error {
 	defer v.Close()
 	setupFileLogging(v)
 
-	key, value := args[0], args[1]
-	// A model slot accepts a full route (id@plane/region) and writes its
-	// model, plane, and region as one unit, so a slot is never left naming a
-	// model without naming the endpoint it runs on. A bare id that matches
-	// several routes is refused here rather than resolved by guesswork.
-	handled, err := applyModelSlotRoute(v, key, value)
-	if err != nil {
-		return err
-	}
-	if !handled {
-		if err := setConfigValue(&v.Config.AI, key, value); err != nil {
+	origAI := v.Config.AI
+	staged := *v
+	stagedAI := origAI
+	staged.Config.AI = stagedAI
+
+	dimsExplicit := false
+	embedModelChanged := ""
+	for _, pair := range pairs {
+		key, value := pair.Key, pair.Value
+		handled, err := applyModelSlotRoute(&staged, key, value)
+		if err != nil {
 			return err
+		}
+		if !handled {
+			if err := setConfigValueWithRoot(&staged.Config.AI, key, value, v.Root); err != nil {
+				return err
+			}
+		}
+		if key == "ai.dimensions" {
+			dimsExplicit = true
+		}
+		if key == "ai.embedding_model" {
+			embedModelChanged = value
 		}
 	}
 
-	// Changing the embedding model must also resync ai.dimensions. The
-	// dimension is threaded into every embedder constructor (and, for Bedrock,
-	// sent as the requested output width), so a stale dimension produces a
-	// DIMENSION BREAK that silently disables semantic search. `ai setup`
-	// already keeps the pair in sync; this is the path the GUI "Set Active"
-	// and a bare `config set ai.embedding_model` take, which previously left
-	// the dimension stale.
-	if key == "ai.embedding_model" {
-		resyncEmbeddingDimensions(v, value, os.Stderr)
+	if embedModelChanged != "" && !dimsExplicit {
+		resyncEmbeddingDimensions(&staged, embedModelChanged, os.Stderr)
 	}
 
+	v.Config.AI = staged.Config.AI
 	if err := v.Config.Save(v.DotDir); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
-	slog.Info("config set", "key", key, "value", value)
+	for _, pair := range pairs {
+		slog.Info("config set", "key", pair.Key, "value", pair.Value)
+	}
 
 	// Surface (loudly, but non-blocking) any internal inconsistency the write
-	// introduced — e.g. an active model that belongs to a different provider
-	// than ai.provider, which would silently break search/generation. We warn
-	// rather than refuse so a legitimate step-by-step reconfigure (set the
-	// provider, then each model) isn't blocked midway.
+	// introduced. We warn rather than refuse so step-by-step reconfigures work.
 	for _, issue := range v.Config.AI.Validate(v.Root) {
 		fmt.Fprintf(os.Stderr, "Warning: %s\n", issue)
-		slog.Warn("ai config inconsistency", "key", key, "issue", issue)
+		slog.Warn("ai config inconsistency", "issue", issue)
 	}
 
-	// A WRITE, so it emits what changed. It wrote nothing at all to stdout for
-	// every format, so `config set ... --json` reported success with nothing to
-	// parse. The effective value is read back from the saved config rather than
-	// echoed from the argument: a model-slot write goes through
-	// applyModelSlotRoute, which can store a different string than was typed.
-	effective, err := getConfigValue(v.Config.AI, key)
-	if err != nil {
-		effective = value
+	results := make([]ConfigSetResult, len(pairs))
+	for i, pair := range pairs {
+		effective, err := getConfigValue(v.Config.AI, pair.Key)
+		if err != nil {
+			effective = pair.Value
+		}
+		results[i] = ConfigSetResult{Key: pair.Key, Value: fmt.Sprint(effective)}
 	}
-	if done, err := emitStructured(cmd, ConfigSetResult{Key: key, Value: fmt.Sprint(effective)}); done {
+
+	if len(results) == 1 {
+		if done, err := emitStructured(cmd, results[0]); done {
+			return err
+		}
+		if !flagPorcelain {
+			fmt.Fprintf(os.Stderr, "Set %s = %s\n", pairs[0].Key, pairs[0].Value)
+		}
+		return nil
+	}
+
+	if done, err := emitStructured(cmd, results); done {
 		return err
 	}
 	if !flagPorcelain {
-		fmt.Fprintf(os.Stderr, "Set %s = %s\n", key, value)
+		for _, pair := range pairs {
+			fmt.Fprintf(os.Stderr, "Set %s = %s\n", pair.Key, pair.Value)
+		}
 	}
 	return nil
 }
@@ -471,6 +509,10 @@ func intsCSV(xs []int) string {
 }
 
 func setConfigValue(cfg *ai.AIConfig, key, value string) error {
+	return setConfigValueWithRoot(cfg, key, value, "")
+}
+
+func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) error {
 	switch key {
 	case "ai.provider":
 		if !ai.IsKnownProvider(value) {
@@ -541,7 +583,7 @@ func setConfigValue(cfg *ai.AIConfig, key, value string) error {
 		// value is rejected by the provider at embed time (a silent search
 		// break), so refuse it here against the model's declared set. Models
 		// that declare no set (SupportedDimensionsFor == nil) are unconstrained.
-		if supported := ai.SupportedDimensionsFor("", cfg.EffectiveEmbeddingProvider(), cfg.EmbeddingModel); len(supported) > 0 && !containsInt(supported, d) {
+		if supported := ai.SupportedDimensionsFor(vaultRoot, cfg.EffectiveEmbeddingProvider(), cfg.EmbeddingModel); len(supported) > 0 && !containsInt(supported, d) {
 			return fmt.Errorf("dimension %d not supported by %s (Matryoshka widths: %s)", d, cfg.EmbeddingModel, intsCSV(supported))
 		}
 		cfg.Dimensions = d

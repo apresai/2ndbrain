@@ -156,6 +156,56 @@ func listBedrockMantleModelsThroughCache(ctx context.Context, cfg BedrockConfig,
 	return models, nil
 }
 
+// geminiDiscoveryCachePath returns the cache path and human region tag for
+// Gemini discovery ("api" for Developer API key mode, "vertex/<location>" for
+// Vertex AI).
+func geminiDiscoveryCachePath(cfg GeminiConfig) (path, regionTag string, err error) {
+	dir, err := discoveryCacheDir()
+	if err != nil {
+		return "", "", err
+	}
+	if geminiUsesVertex(cfg) {
+		loc := ResolveGCPLocation(cfg.Location)
+		proj := ResolveGCPProject(cfg.Project)
+		regionTag = "vertex/" + loc
+		name := fmt.Sprintf("gemini-vertex-%s-%s.json", sanitizeCacheKey(loc), sanitizeCacheKey(proj))
+		return filepath.Join(dir, name), regionTag, nil
+	}
+	return filepath.Join(dir, "gemini-api.json"), "api", nil
+}
+
+// listGeminiModelsThroughCache backs ListGeminiVendorModelsCached with the 24h
+// disk cache and stale-on-error fallback.
+func listGeminiModelsThroughCache(ctx context.Context, cfg GeminiConfig) ([]ModelInfo, error) {
+	path, regionTag, pathErr := geminiDiscoveryCachePath(cfg)
+
+	discoveryCacheMu.Lock()
+	defer discoveryCacheMu.Unlock()
+
+	if pathErr == nil {
+		if models, ok := readDiscoveryCache(path, regionTag, true); ok {
+			return models, nil
+		}
+	}
+
+	models, err := ListGeminiVendorModels(ctx, cfg)
+	if err != nil {
+		if pathErr == nil {
+			if stale, ok := readDiscoveryCache(path, regionTag, false); ok {
+				slog.Warn("gemini discovery failed, using stale cache", "path", path, "err", err)
+				return stale, nil
+			}
+		}
+		return nil, err
+	}
+	if pathErr == nil {
+		if writeErr := writeDiscoveryCache(path, regionTag, models); writeErr != nil {
+			slog.Debug("write gemini discovery cache failed", "path", path, "err", writeErr)
+		}
+	}
+	return models, nil
+}
+
 func discoveryCacheDir() (string, error) {
 	if xdg := os.Getenv("XDG_CACHE_HOME"); xdg != "" {
 		return filepath.Join(xdg, "2nb", "discovery"), nil

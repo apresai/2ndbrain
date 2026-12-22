@@ -41,7 +41,8 @@ const (
 	// Google's migration guide recommends >= 32,768 so reasoning overhead never
 	// starves or truncates the answer.
 	gemini4MinOutputTokens = 32768
-	// geminiThinkingLevelXHigh requests extended reasoning depth on gemini-4-hydrogen.
+	// geminiThinkingLevelXHigh requests extended reasoning depth on supported
+	// elemental Gemini 4 models (hydrogen, helium, neon).
 	geminiThinkingLevelXHigh genai.ThinkingLevel = "XHIGH"
 )
 
@@ -474,12 +475,11 @@ func (p *GeminiProvider) GenerateWithUsage(ctx context.Context, prompt string, o
 }
 
 func isGeminiThinkingLevelModel(modelID string) bool {
-	m := strings.ToLower(strings.TrimSpace(modelID))
-	return strings.Contains(m, "gemini-3") || strings.Contains(m, "gemini-4")
+	return IsGeminiThinkingLevelModel(modelID)
 }
 
 func isGemini4Model(modelID string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(modelID)), "gemini-4")
+	return IsGemini4Model(modelID)
 }
 
 // buildGeminiGenerateConfig constructs GenerateContentConfig with Gemini 4
@@ -524,10 +524,11 @@ func buildGeminiGenerateConfig(modelID string, isVertexAI bool, appLabel string,
 // ThinkingConfig. Returns nil when no explicit effort was requested so the model
 // uses its native default thinking level.
 //
-// On Gemini 4 (and custom Gemini 3.x) models, ThinkingLevelMinimal is rejected
-// with HTTP 400 except on Flash-Lite variants, so effort="none" maps to
-// ThinkingLevelLow on Gemini 4. "xhigh" is supported only on gemini-4-hydrogen
-// and caps at ThinkingLevelHigh on Argon / Carbon.
+// On Gemini 4 models, ThinkingLevelMinimal is supported on helium (and
+// flash-lite variants) and rejected with HTTP 400 on other models, so
+// effort="none" and effort="minimal" map to ThinkingLevelMinimal where
+// supported and ThinkingLevelLow elsewhere. "xhigh" is supported on hydrogen,
+// helium, and neon, and caps at ThinkingLevelHigh on Carbon / Argon.
 func thinkingConfigForModel(modelID, effort string) *genai.ThinkingConfig {
 	e := strings.ToLower(strings.TrimSpace(effort))
 	if e == "" {
@@ -542,10 +543,10 @@ func thinkingConfigForModel(modelID, effort string) *genai.ThinkingConfig {
 		}
 		return nil
 	}
-	if isGeminiThinkingLevelModel(m) {
+	if IsGeminiThinkingLevelModel(m) {
 		switch e {
-		case "none":
-			if strings.Contains(m, "flash-lite") {
+		case "none", "minimal":
+			if GeminiSupportsMinimal(m) {
 				return &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelMinimal}
 			}
 			return &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelLow}
@@ -556,7 +557,7 @@ func thinkingConfigForModel(modelID, effort string) *genai.ThinkingConfig {
 		case "high":
 			return &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelHigh}
 		case "xhigh":
-			if strings.Contains(m, "hydrogen") {
+			if GeminiSupportsXHigh(m) {
 				return &genai.ThinkingConfig{ThinkingLevel: geminiThinkingLevelXHigh}
 			}
 			return &genai.ThinkingConfig{ThinkingLevel: genai.ThinkingLevelHigh}

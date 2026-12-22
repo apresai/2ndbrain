@@ -102,19 +102,21 @@ func runSearch(cmd *cobra.Command, args []string) (err error) {
 	startTime := time.Now()
 	slog.Info("search", "query", query)
 
-	// Parse inline filters from query: tag:foo type:adr status:accepted
+	// Parse inline filters from query: tag:foo type:adr status:accepted.
+	// Use locals so package-level Cobra flag globals are never mutated across calls.
+	docType, docStatus, docTag := searchType, searchStatus, searchTag
 	query, inlineType := extractPrefix(query, "type:")
 	query, inlineStatus := extractPrefix(query, "status:")
 	query, inlineTag := extractPrefix(query, "tag:")
 
-	if inlineType != "" && searchType == "" {
-		searchType = inlineType
+	if inlineType != "" && docType == "" {
+		docType = inlineType
 	}
-	if inlineStatus != "" && searchStatus == "" {
-		searchStatus = inlineStatus
+	if inlineStatus != "" && docStatus == "" {
+		docStatus = inlineStatus
 	}
-	if inlineTag != "" && searchTag == "" {
-		searchTag = inlineTag
+	if inlineTag != "" && docTag == "" {
+		docTag = inlineTag
 	}
 
 	threshold := searchThreshold
@@ -167,9 +169,9 @@ func runSearch(cmd *cobra.Command, args []string) (err error) {
 	ctx, stopNotice := slowCallNotice(ctx, "embedding query")
 	res, rerr := retrieve.New(v).Retrieve(ctx, retrieve.Options{
 		Query:     strings.TrimSpace(query),
-		Type:      searchType,
-		Status:    searchStatus,
-		Tag:       searchTag,
+		Type:      docType,
+		Status:    docStatus,
+		Tag:       docTag,
 		Limit:     searchLimit,
 		BM25Only:  searchBM25Only,
 		Threshold: threshold,

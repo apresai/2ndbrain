@@ -25,6 +25,7 @@ func BuiltinCatalog() []ModelInfo {
 		PriceOut:                       0,
 		Local:                          false,
 		Tier:                           TierVerified,
+		ReleaseDate:                    "2026-06-01",
 		Recommended:                    true,
 		ConfigHint:                     configHint("gemini", "embedding", "gemini-embedding-2"),
 		RecommendedSimilarityThreshold: 0.60,
@@ -44,13 +45,46 @@ func BuiltinCatalog() []ModelInfo {
 		PriceOut:                       0,
 		Local:                          false,
 		Tier:                           TierVerified,
+		ReleaseDate:                    "2025-07-14",
 		Recommended:                    true,
 		ConfigHint:                     configHint("gemini", "embedding", "gemini-embedding-001"),
 		RecommendedSimilarityThreshold: 0.60,
 		Notes:                          "Google text embeddings (2K context, 768/1024/1536/3072 Matryoshka dims)",
 	})
 
-	// --- Google Gemini Generation (Gemini 4) ---
+	// --- Google Gemini Generation (Gemini 4 Elemental Lineup) ---
+	models = append(models, ModelInfo{
+		ID:          "gemini-helium",
+		Name:        "Google Gemini Helium",
+		Provider:    "gemini",
+		Type:        "generation",
+		ContextLen:  1048576,
+		PriceIn:     1.50,
+		PriceOut:    7.50,
+		Local:       false,
+		Tier:        TierVerified,
+		ReleaseDate: "2026-12-18",
+		Recommended: true,
+		ConfigHint:  configHint("gemini", "generation", "gemini-helium"),
+		Notes:       "High-volume successor to Hydrogen (>40% fewer output tokens); global/us regions only; supports minimal/xhigh thinking",
+	})
+
+	models = append(models, ModelInfo{
+		ID:          "gemini-4-neon",
+		Name:        "Google Gemini 4 Neon",
+		Provider:    "gemini",
+		Type:        "generation",
+		ContextLen:  1048576,
+		PriceIn:     3.00,
+		PriceOut:    15.00,
+		Local:       false,
+		Tier:        TierVerified,
+		ReleaseDate: "2026-11-15",
+		Recommended: true,
+		ConfigHint:  configHint("gemini", "generation", "gemini-4-neon"),
+		Notes:       "Mid-tier frontier reasoning & engineering (Paid Tier), 1M context; supports xhigh thinking",
+	})
+
 	models = append(models, ModelInfo{
 		ID:          "gemini-4-hydrogen",
 		Name:        "Google Gemini 4 Hydrogen",
@@ -61,24 +95,10 @@ func BuiltinCatalog() []ModelInfo {
 		PriceOut:    7.50,
 		Local:       false,
 		Tier:        TierVerified,
+		ReleaseDate: "2026-10-01",
 		Recommended: true,
 		ConfigHint:  configHint("gemini", "generation", "gemini-4-hydrogen"),
-		Notes:       "2nb default; Gemini 4 multimodal reasoning & agentic model (Free Tier + Paid Tier), 1M context",
-	})
-
-	models = append(models, ModelInfo{
-		ID:          "gemini-4-argon",
-		Name:        "Google Gemini 4 Argon",
-		Provider:    "gemini",
-		Type:        "generation",
-		ContextLen:  1048576,
-		PriceIn:     2.00,
-		PriceOut:    10.00,
-		Local:       false,
-		Tier:        TierVerified,
-		Recommended: false,
-		ConfigHint:  configHint("gemini", "generation", "gemini-4-argon"),
-		Notes:       "Gemini 4 efficient frontier reasoning model (Paid Tier), 1M context",
+		Notes:       "2nb default; Gemini 4 multimodal reasoning & agentic model (Free Tier + Paid Tier), 1M context; supports xhigh thinking",
 	})
 
 	models = append(models, ModelInfo{
@@ -87,13 +107,30 @@ func BuiltinCatalog() []ModelInfo {
 		Provider:    "gemini",
 		Type:        "generation",
 		ContextLen:  1048576,
-		PriceIn:     2.00,
-		PriceOut:    10.00,
+		PriceIn:     4.00,
+		PriceOut:    20.00,
 		Local:       false,
 		Tier:        TierVerified,
+		ReleaseDate: "2026-10-15",
 		Recommended: false,
 		ConfigHint:  configHint("gemini", "generation", "gemini-4-carbon"),
-		Notes:       "Gemini 4 flagship frontier reasoning model (Paid Tier), 1M context",
+		Notes:       "Gemini 4 flagship deep reasoning model (Paid Tier), 1M context; low/medium/high thinking",
+	})
+
+	models = append(models, ModelInfo{
+		ID:          "gemini-4-argon",
+		Name:        "Google Gemini 4 Argon",
+		Provider:    "gemini",
+		Type:        "generation",
+		ContextLen:  1048576,
+		PriceIn:     4.00,
+		PriceOut:    20.00,
+		Local:       false,
+		Tier:        TierVerified,
+		ReleaseDate: "2026-09-15",
+		Recommended: false,
+		ConfigHint:  configHint("gemini", "generation", "gemini-4-argon"),
+		Notes:       "Deprecated 2026-12-15; blocked for new projects and routes to gemini-4-carbon at Carbon rates (migrate to gemini-4-carbon or gemini-4-neon)",
 	})
 
 	// --- Bedrock Embedding (Nova Embeddings v2 format) ---

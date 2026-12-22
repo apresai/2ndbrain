@@ -86,6 +86,27 @@ func TestWrapMCPMetric_RecordsWithMCPSource(t *testing.T) {
 	if ask == nil || ask.OK || ask.Error != "boom" {
 		t.Errorf("ask failure row not captured: %+v", ask)
 	}
+
+	// Tool-level IsError with nil Go error must also record OK=false.
+	toolErrHandler := wrapMCPMetric(mdb, metrics.OpPolish, "v9", func(context.Context, mcplib.CallToolRequest) (*mcplib.CallToolResult, error) {
+		return mcplib.NewToolResultError("not found"), nil
+	})
+	if res, err := toolErrHandler(context.Background(), mcplib.CallToolRequest{}); err != nil || res == nil || !res.IsError {
+		t.Fatalf("expected IsError tool result with nil err, got (%v, %v)", res, err)
+	}
+	ops2, err := mdb.Recent(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var polishOp *metrics.Operation
+	for i := range ops2 {
+		if ops2[i].Operation == metrics.OpPolish {
+			polishOp = &ops2[i]
+		}
+	}
+	if polishOp == nil || polishOp.OK {
+		t.Errorf("IsError MCP result must record OK=false, got %+v", polishOp)
+	}
 }
 
 // TestWrapMCPMetric_CapturesHandlerDetail locks the token/count capture: a

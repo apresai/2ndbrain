@@ -169,9 +169,16 @@ func TestBuildModelList_Sorting(t *testing.T) {
 				t.Errorf("sort violation: %s/%s (generation) before %s/%s (embedding)",
 					a.Provider, a.ID, b.Provider, b.ID)
 			}
-			if a.Provider == b.Provider && a.Type == b.Type && a.ID > b.ID {
-				t.Errorf("sort violation: %s/%s before %s/%s (id order)",
-					a.Provider, a.ID, b.Provider, b.ID)
+			if a.Type == b.Type {
+				if a.Provider == "gemini" {
+					if geminiModelNewer(b, a) {
+						t.Errorf("sort violation: %s/%s (%s) before newer %s/%s (%s)",
+							a.Provider, a.ID, a.ReleaseDate, b.Provider, b.ID, b.ReleaseDate)
+					}
+				} else if a.ID > b.ID {
+					t.Errorf("sort violation: %s/%s before %s/%s (id order)",
+						a.Provider, a.ID, b.Provider, b.ID)
+				}
 			}
 		}
 	}

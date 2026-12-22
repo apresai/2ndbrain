@@ -51,7 +51,12 @@ func VendorOf(modelID, provider string) VendorInfo {
 
 func vendorForGemini(lower string) VendorInfo {
 	family := "Gemini"
-	if strings.HasPrefix(lower, "gemma") {
+	switch {
+	case IsGemini4Model(lower):
+		family = "Gemini 4"
+	case strings.HasPrefix(lower, "gemini-embedding"):
+		family = "Gemini Embedding"
+	case strings.HasPrefix(lower, "gemma"):
 		family = "Gemma"
 	}
 	return VendorInfo{Vendor: "google", Display: "Google", Family: family}

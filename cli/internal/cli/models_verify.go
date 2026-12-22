@@ -51,7 +51,7 @@ Probes cost fractions of a cent; a cost preview gates the run.`,
 }
 
 func init() {
-	modelsVerifyCmd.Flags().StringVar(&verifyProvider, "provider", "", "Restrict to one provider: bedrock, openrouter, ollama, llama-local")
+	modelsVerifyCmd.Flags().StringVar(&verifyProvider, "provider", "", "Restrict to one provider: gemini, bedrock, openrouter, ollama, llama-local")
 	modelsVerifyCmd.Flags().StringVar(&verifyVendor, "vendor", "", "Restrict to one vendor (e.g. anthropic, amazon, google)")
 	modelsVerifyCmd.Flags().BoolVar(&verifyRecommended, "recommended", false, "Probe only the curated recommended models")
 	modelsVerifyCmd.Flags().BoolVar(&verifyAll, "all", false, "Probe every catalog model (verified + user catalog)")

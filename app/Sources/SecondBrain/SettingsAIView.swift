@@ -25,19 +25,24 @@ enum GeminiSettingsCatalog {
 
     static let generationModels: [ModelOption] = [
         ModelOption(
+            id: "gemini-helium",
+            title: "Gemini Helium",
+            subtitle: "High-volume successor to Hydrogen · 1M context · supports Minimal & Extra High thinking"
+        ),
+        ModelOption(
+            id: "gemini-4-neon",
+            title: "Gemini 4 Neon",
+            subtitle: "Mid-tier frontier reasoning & engineering · 1M context · supports Extra High thinking"
+        ),
+        ModelOption(
             id: "gemini-4-hydrogen",
             title: "Gemini 4 Hydrogen (Default)",
             subtitle: "Multimodal reasoning & agentic model · 1M context · supports Extra High thinking"
         ),
         ModelOption(
-            id: "gemini-4-argon",
-            title: "Gemini 4 Argon",
-            subtitle: "Efficient frontier reasoning · 1M context"
-        ),
-        ModelOption(
             id: "gemini-4-carbon",
             title: "Gemini 4 Carbon",
-            subtitle: "Flagship frontier reasoning · 1M context"
+            subtitle: "Flagship deep reasoning · 1M context · Low/Medium/High thinking"
         ),
     ]
 
@@ -54,14 +59,69 @@ enum GeminiSettingsCatalog {
         ),
     ]
 
+    private static let iupacElements: Set<String> = [
+        "hydrogen", "helium", "lithium", "beryllium", "boron", "carbon", "nitrogen", "oxygen",
+        "fluorine", "neon", "sodium", "magnesium", "aluminum", "aluminium", "silicon", "phosphorus",
+        "sulfur", "sulphur", "chlorine", "argon", "potassium", "calcium", "scandium", "titanium",
+        "vanadium", "chromium", "manganese", "iron", "cobalt", "nickel", "copper", "zinc",
+        "gallium", "germanium", "arsenic", "selenium", "bromine", "krypton", "rubidium", "strontium",
+        "yttrium", "zirconium", "niobium", "molybdenum", "technetium", "ruthenium", "rhodium", "palladium",
+        "silver", "cadmium", "indium", "tin", "antimony", "tellurium", "iodine", "xenon",
+        "cesium", "caesium", "barium", "lanthanum", "cerium", "praseodymium", "neodymium", "promethium",
+        "samarium", "europium", "gadolinium", "terbium", "dysprosium", "holmium", "erbium", "thulium",
+        "ytterbium", "lutetium", "hafnium", "tantalum", "tungsten", "rhenium", "osmium", "iridium",
+        "platinum", "gold", "mercury", "thallium", "lead", "bismuth", "polonium", "astatine",
+        "radon", "francium", "radium", "actinium", "thorium", "protactinium", "uranium", "neptunium",
+        "plutonium", "americium", "curium", "berkelium", "californium", "einsteinium", "fermium", "mendelevium",
+        "nobelium", "lawrencium", "rutherfordium", "dubnium", "seaborgium", "bohrium", "hassium", "meitnerium",
+        "darmstadtium", "roentgenium", "copernicium", "nihonium", "flerovium", "moscovium", "livermorium", "tennessine",
+        "oganesson",
+    ]
+
+    private static let xhighCappedElements: Set<String> = ["carbon", "argon"]
+
+    private static func elementName(for modelID: String) -> String? {
+        let lower = modelID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let rest: Substring
+        if lower.hasPrefix("gemini-4-") {
+            rest = lower.dropFirst("gemini-4-".count)
+        } else if lower.hasPrefix("gemini-") {
+            rest = lower.dropFirst("gemini-".count)
+        } else {
+            return nil
+        }
+        let token = String(rest.split(separator: "-", maxSplits: 1).first ?? "")
+        return iupacElements.contains(token) ? token : nil
+    }
+
+    static func supportsMinimal(for modelID: String) -> Bool {
+        let lower = modelID.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if elementName(for: lower) == "helium" {
+            return true
+        }
+        return lower.contains("flash-lite")
+    }
+
+    static func supportsXHigh(for modelID: String) -> Bool {
+        guard let elem = elementName(for: modelID) else {
+            return false
+        }
+        return !xhighCappedElements.contains(elem)
+    }
+
     static func validThinkingLevels(for modelID: String) -> [ThinkingOption] {
         var options: [ThinkingOption] = [
             ThinkingOption(id: "", label: "Model Default"),
+        ]
+        if supportsMinimal(for: modelID) {
+            options.append(ThinkingOption(id: "minimal", label: "Minimal"))
+        }
+        options.append(contentsOf: [
             ThinkingOption(id: "low", label: "Low"),
             ThinkingOption(id: "medium", label: "Medium"),
             ThinkingOption(id: "high", label: "High"),
-        ]
-        if modelID == "gemini-4-hydrogen" {
+        ])
+        if supportsXHigh(for: modelID) {
             options.append(ThinkingOption(id: "xhigh", label: "Extra High"))
         }
         return options
@@ -72,17 +132,69 @@ enum GeminiSettingsCatalog {
         switch normalized {
         case "":
             return ""
-        case "none", "low":
+        case "none", "minimal":
+            return supportsMinimal(for: modelID) ? "minimal" : "low"
+        case "low":
             return "low"
         case "medium":
             return "medium"
         case "high":
             return "high"
         case "xhigh":
-            return modelID == "gemini-4-hydrogen" ? "xhigh" : "high"
+            return supportsXHigh(for: modelID) ? "xhigh" : "high"
         default:
             return ""
         }
+    }
+
+    /// Merges curated Gemini generation options with live/cached discovered models,
+    /// keeping curated defaults and appending newly discovered models newest first.
+    static func mergedGenerationModels(discovered: [DiscoveredGeminiModel]) -> [ModelOption] {
+        var out = generationModels
+        var seen = Set(out.map(\.id))
+        for m in discovered where m.type == "generation" {
+            guard seen.insert(m.id).inserted else { continue }
+            var parts: [String] = []
+            if let ctx = m.contextLength, ctx > 0 {
+                parts.append(ctx >= 1_000_000 ? "\(ctx / 1_000_000)M context" : "\(ctx / 1_000)K context")
+            }
+            if let rel = m.releaseDate, !rel.isEmpty {
+                parts.append("released \(rel)")
+            }
+            if let notes = m.notes, !notes.isEmpty {
+                parts.append(notes)
+            }
+            let subtitle = parts.isEmpty ? "Discovered from Gemini API" : parts.joined(separator: " · ")
+            out.append(ModelOption(
+                id: m.id,
+                title: "\(m.name.isEmpty ? m.id : m.name) (Discovered)",
+                subtitle: subtitle
+            ))
+        }
+        return out
+    }
+
+    /// Merges curated Gemini embedding options with live/cached discovered models.
+    static func mergedEmbeddingModels(discovered: [DiscoveredGeminiModel]) -> [ModelOption] {
+        var out = embeddingModels
+        var seen = Set(out.map(\.id))
+        for m in discovered where m.type == "embedding" {
+            guard seen.insert(m.id).inserted else { continue }
+            var parts: [String] = []
+            if let ctx = m.contextLength, ctx > 0 {
+                parts.append("\(ctx) token context")
+            }
+            if let rel = m.releaseDate, !rel.isEmpty {
+                parts.append("released \(rel)")
+            }
+            let subtitle = parts.isEmpty ? "Discovered from Gemini API" : parts.joined(separator: " · ")
+            out.append(ModelOption(
+                id: m.id,
+                title: "\(m.name.isEmpty ? m.id : m.name) (Discovered)",
+                subtitle: subtitle
+            ))
+        }
+        return out
     }
 }
 
@@ -291,6 +403,9 @@ struct SettingsAIView: View {
     @State private var selectedGenModel = GeminiSettingsCatalog.defaultGenerationModel
     @State private var selectedEmbedModel = GeminiSettingsCatalog.defaultEmbeddingModel
     @State private var selectedThinking = ""
+    @State private var discoveredGeminiModels: [DiscoveredGeminiModel] = []
+    @State private var refreshingGeminiModels = false
+    @State private var modelDiscoveryMessage: String?
 
     // Slot provider & Local Gemma tuning state
     @State private var selectedGenProvider: AIProviderChoice = .gemini
@@ -565,20 +680,65 @@ struct SettingsAIView: View {
             .disabled(busy || appState.vault == nil)
 
             if selectedGenProvider == .gemini {
+                let genOptions = GeminiSettingsCatalog.mergedGenerationModels(discovered: discoveredGeminiModels)
                 Picker("Model", selection: genModelBinding) {
-                    ForEach(GeminiSettingsCatalog.generationModels) { option in
+                    ForEach(genOptions) { option in
                         Text(option.title).tag(option.id)
                     }
-                    if !GeminiSettingsCatalog.generationModels.contains(where: { $0.id == selectedGenModel }) {
+                    if !genOptions.contains(where: { $0.id == selectedGenModel }) {
                         Text("\(selectedGenModel) (Custom)").tag(selectedGenModel)
                     }
                 }
                 .disabled(busy || appState.vault == nil)
 
-                if let genOption = GeminiSettingsCatalog.generationModels.first(where: { $0.id == selectedGenModel }) {
+                if let genOption = genOptions.first(where: { $0.id == selectedGenModel }) {
                     Text(genOption.subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    Button(refreshingGeminiModels ? "Refreshing…" : "Refresh Models") {
+                        Task { await refreshGeminiModels(live: true) }
+                    }
+                    .controlSize(.small)
+                    .accessibilityIdentifier("settings.refreshGeminiModels")
+                    .disabled(busy || refreshingGeminiModels || appState.vault == nil)
+
+                    if refreshingGeminiModels {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+
+                    if let modelDiscoveryMessage {
+                        Text(modelDiscoveryMessage)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if selectedGenModel == "gemini-4-argon" {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Gemini 4 Argon was deprecated on 2026-12-15 and routes to Carbon at Carbon rates.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        HStack(spacing: 8) {
+                            Button("Switch to Gemini 4 Neon") {
+                                selectedGenModel = "gemini-4-neon"
+                                Task { await applyGenerationModel("gemini-4-neon") }
+                            }
+                            .controlSize(.small)
+                            .disabled(busy)
+                            Button("Switch to Gemini 4 Carbon") {
+                                selectedGenModel = "gemini-4-carbon"
+                                Task { await applyGenerationModel("gemini-4-carbon") }
+                            }
+                            .controlSize(.small)
+                            .disabled(busy)
+                        }
+                    }
+                    .padding(8)
+                    .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
 
                 Picker("Thinking Depth", selection: thinkingBinding) {
@@ -588,9 +748,7 @@ struct SettingsAIView: View {
                 }
                 .disabled(busy || appState.vault == nil)
 
-                Text(selectedGenModel == "gemini-4-hydrogen"
-                     ? "Extra High thinking is calibrated on Gemini 4 Hydrogen."
-                     : "Uses Gemini 4 adaptive thinking depth (`ai.reasoning_effort`). Switch to Hydrogen for Extra High.")
+                Text(thinkingCaption(for: selectedGenModel))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -647,17 +805,18 @@ struct SettingsAIView: View {
             .disabled(busy || appState.vault == nil)
 
             if selectedEmbedProvider == .gemini {
+                let embedOptions = GeminiSettingsCatalog.mergedEmbeddingModels(discovered: discoveredGeminiModels)
                 Picker("Model", selection: embedModelBinding) {
-                    ForEach(GeminiSettingsCatalog.embeddingModels) { option in
+                    ForEach(embedOptions) { option in
                         Text(option.title).tag(option.id)
                     }
-                    if !GeminiSettingsCatalog.embeddingModels.contains(where: { $0.id == selectedEmbedModel }) {
+                    if !embedOptions.contains(where: { $0.id == selectedEmbedModel }) {
                         Text("\(selectedEmbedModel) (Custom)").tag(selectedEmbedModel)
                     }
                 }
                 .disabled(busy || appState.vault == nil)
 
-                if let embedOption = GeminiSettingsCatalog.embeddingModels.first(where: { $0.id == selectedEmbedModel }) {
+                if let embedOption = embedOptions.first(where: { $0.id == selectedEmbedModel }) {
                     Text(embedOption.subtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -1453,6 +1612,13 @@ struct SettingsAIView: View {
             }
             appState.guiInputBridge.acknowledgeButtonClicked(cmd.id, label: "Test AI Connection")
             Task { await runTest() }
+        case "settings.refreshGeminiModels":
+            guard !busy, !refreshingGeminiModels, appState.vault != nil else {
+                appState.guiInputBridge.acknowledgeButtonDisabled(cmd.id, label: cmd.targetIdentifier)
+                return
+            }
+            appState.guiInputBridge.acknowledgeButtonClicked(cmd.id, label: "Refresh Models")
+            Task { await refreshGeminiModels(live: true) }
         case "settings.testVertexAI":
             guard !busy, !testing, !testingGen, !testingEmbed,
                   !geminiProject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -1523,55 +1689,106 @@ struct SettingsAIView: View {
             selectedEmbedProvider = (status.effectiveEmbeddingProvider == "llama-local") ? .localGemma : .gemini
         }
 
-        if let rawDim = try? await appState.getConfigValue("ai.dimensions"),
-           let dim = Int(rawDim.trimmingCharacters(in: .whitespacesAndNewlines)),
-           LocalGemmaCatalog.matryoshkaDimensions.contains(where: { $0.id == dim }) {
-            selectedMatryoshkaDim = dim
-        }
+        // One CLI call reads dimensions, task_preset, gemini project/location,
+        // and reasoning_effort instead of five sequential `config get` spawns.
+        if let snap = try? await appState.fetchVaultConfigSnapshot() {
+            if let dim = snap.config.ai.dimensions,
+               LocalGemmaCatalog.matryoshkaDimensions.contains(where: { $0.id == dim }) {
+                selectedMatryoshkaDim = dim
+            }
+            if let rawPrefix = snap.config.ai.taskPreset {
+                let normalized = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if !normalized.isEmpty {
+                    selectedTaskPrefix = normalized == "symmetric" ? "none" : normalized
+                }
+            }
+            let project = (snap.config.ai.gemini?.project ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            savedGeminiProject = project == "0" ? "" : project
+            geminiProject = savedGeminiProject
 
-        if let rawPrefix = try? await appState.getConfigValue("ai.llama.task_prefix") {
-            let normalized = rawPrefix.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if !normalized.isEmpty {
-                selectedTaskPrefix = normalized == "symmetric" ? "none" : normalized
+            let rawLocation = (snap.config.ai.gemini?.location ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let effectiveLocation = (rawLocation.isEmpty || rawLocation == "0")
+                ? GoogleRegions.defaultRegion
+                : rawLocation
+            if GoogleRegions.isCommon(effectiveLocation) {
+                googleRegionSelection = effectiveLocation
+                customRegion = ""
+            } else {
+                googleRegionSelection = Self.customRegionTag
+                customRegion = effectiveLocation
+            }
+
+            if let status, status.effectiveGenerationProvider != "llama-local", !status.genModel.isEmpty {
+                selectedGenModel = status.genModel
+            }
+            if let status, status.effectiveEmbeddingProvider != "llama-local", !status.embeddingModel.isEmpty {
+                selectedEmbedModel = status.embeddingModel
+            }
+            if let status, status.effectiveEmbeddingProvider == "llama-local", !status.embeddingModel.isEmpty {
+                activeLocalEmbedModel = status.embeddingModel
+            } else {
+                activeLocalEmbedModel = LocalGemmaCatalog.defaultEmbedModel
+            }
+
+            let rawThinking = snap.config.ai.reasoningEffort ?? ""
+            selectedThinking = GeminiSettingsCatalog.sanitizedThinking(rawThinking, for: selectedGenModel)
+        } else {
+            if let status, status.effectiveGenerationProvider != "llama-local", !status.genModel.isEmpty {
+                selectedGenModel = status.genModel
+            }
+            if let status, status.effectiveEmbeddingProvider != "llama-local", !status.embeddingModel.isEmpty {
+                selectedEmbedModel = status.embeddingModel
+            }
+            if let status, status.effectiveEmbeddingProvider == "llama-local", !status.embeddingModel.isEmpty {
+                activeLocalEmbedModel = status.embeddingModel
+            } else {
+                activeLocalEmbedModel = LocalGemmaCatalog.defaultEmbedModel
             }
         }
-
-        let project = (try? await appState.getConfigValue("ai.gemini.project")) ?? ""
-        savedGeminiProject = project == "0" ? "" : project
-        geminiProject = savedGeminiProject
-
-        let rawLocation = (try? await appState.getConfigValue("ai.gemini.location")) ?? ""
-        let effectiveLocation = (rawLocation.isEmpty || rawLocation == "0")
-            ? GoogleRegions.defaultRegion
-            : rawLocation
-        if GoogleRegions.isCommon(effectiveLocation) {
-            googleRegionSelection = effectiveLocation
-            customRegion = ""
-        } else {
-            googleRegionSelection = Self.customRegionTag
-            customRegion = effectiveLocation
-        }
-
-        if let status, status.effectiveGenerationProvider != "llama-local", !status.genModel.isEmpty {
-            selectedGenModel = status.genModel
-        }
-        if let status, status.effectiveEmbeddingProvider != "llama-local", !status.embeddingModel.isEmpty {
-            selectedEmbedModel = status.embeddingModel
-        }
-        if let status, status.effectiveEmbeddingProvider == "llama-local", !status.embeddingModel.isEmpty {
-            activeLocalEmbedModel = status.embeddingModel
-        } else {
-            activeLocalEmbedModel = LocalGemmaCatalog.defaultEmbedModel
-        }
-
-        let rawThinking = (try? await appState.getConfigValue("ai.reasoning_effort")) ?? ""
-        selectedThinking = GeminiSettingsCatalog.sanitizedThinking(rawThinking, for: selectedGenModel)
 
         if !savedGeminiProject.isEmpty {
             geminiAuthMode = .vertexAI
         } else {
             geminiAuthMode = .apiKey
         }
+
+        if discoveredGeminiModels.isEmpty {
+            Task { await refreshGeminiModels(live: false) }
+        }
+    }
+
+    private func refreshGeminiModels(live: Bool) async {
+        guard appState.vault != nil else { return }
+        if live {
+            refreshingGeminiModels = true
+            modelDiscoveryMessage = nil
+        }
+        defer {
+            if live { refreshingGeminiModels = false }
+        }
+        do {
+            let models = try await appState.discoverGeminiModels(refresh: live)
+            discoveredGeminiModels = models
+            if live {
+                let genCount = models.filter { $0.type == "generation" }.count
+                let embedCount = models.filter { $0.type == "embedding" }.count
+                modelDiscoveryMessage = "Found \(genCount) generation, \(embedCount) embedding model(s)."
+            }
+        } catch {
+            if live {
+                modelDiscoveryMessage = "Refresh failed: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func thinkingCaption(for modelID: String) -> String {
+        if GeminiSettingsCatalog.supportsMinimal(for: modelID) && GeminiSettingsCatalog.supportsXHigh(for: modelID) {
+            return "Supports Minimal, Low, Medium, High, and Extra High adaptive thinking (`ai.reasoning_effort`)."
+        }
+        if GeminiSettingsCatalog.supportsXHigh(for: modelID) {
+            return "Supports Low, Medium, High, and Extra High adaptive thinking (`ai.reasoning_effort`)."
+        }
+        return "Supports Low, Medium, and High adaptive thinking (`ai.reasoning_effort`). Switch to Hydrogen, Helium, or Neon for Extra High."
     }
 
     private func switchVaultToGemini() async {
@@ -1628,7 +1845,7 @@ struct SettingsAIView: View {
         guard !target.isEmpty else { return }
 
         let explanation: String?
-        switch GoogleRegions.risk(forRegion: target, embeddingModel: selectedEmbedModel) {
+        switch GoogleRegions.risk(forRegion: target, embeddingModel: selectedEmbedModel, generationModel: selectedGenModel) {
         case .safe:
             explanation = nil
         case .breaks(let text), .unverifiable(let text):
