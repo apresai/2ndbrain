@@ -11,11 +11,11 @@
 # first. Keep it that way; granting this job credentials would retire the only
 # baseline that separates a provider blip from a real regression.
 #
-# macos-latest, not ubuntu, for three reasons: standard macOS runners are free
-# and unlimited on public repos; it matches release.yml, so a green PR check
-# actually predicts a green release-time `make test`; and the battery's Obsidian
-# helpers write ~/Library/Application Support/obsidian/ while the CLI reads
-# ~/.config/obsidian/ on Linux, which would kill the suite at `vault create`.
+# macos-latest, not ubuntu, for two reasons: standard macOS runners are free
+# and unlimited on public repos (and match the local release host), and the
+# battery's Obsidian helpers write ~/Library/Application Support/obsidian/ while
+# the CLI reads ~/.config/obsidian/ on Linux, which would kill the suite at
+# `vault create`.
 name: ci
 
 on:
@@ -50,8 +50,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v6
         with:
-          # Mirrors release.yml: read the version from cli/go.mod so this can't
-          # drift from what the module requires.
+          # Read the Go version from cli/go.mod so this cannot drift from what
+          # the module requires (matching scripts/release-all.sh).
           go-version-file: cli/go.mod
           cache-dependency-path: cli/go.sum
 

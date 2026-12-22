@@ -76,4 +76,21 @@ picked="$(jq -rn --arg name "notarize-9.9.9.zip" \
 [ "$picked" = "fresh-id" ] || fail "adoption selector picked '$picked', want fresh-id"
 pass=$((pass+1))
 
-echo "release-script tests: $pass/4 passed"
+# 5. All-local release-all.sh invariants.
+RELEASE_ALL="scripts/release-all.sh"
+bash -n "$RELEASE_ALL" || fail "bash -n $RELEASE_ALL"
+if grep -qE 'gh run watch|release\.yml' "$RELEASE_ALL"; then
+  fail "$RELEASE_ALL still depends on GitHub Actions release.yml"
+fi
+for required in 'command -v goreleaser' 'command -v npm' 'make check-skills-sync' 'make check-index-generation'; do
+  grep -qF "$required" "$RELEASE_ALL" || fail "$RELEASE_ALL missing preflight check: $required"
+done
+for envcheck in '-u GEMINI_API_KEY' '-u GOOGLE_API_KEY' '2NB_SKIP_KEYCHAIN=1'; do
+  grep -qF -- "$envcheck" "$RELEASE_ALL" || fail "$RELEASE_ALL missing hermetic env guard: $envcheck"
+done
+grep -qF 'trap cleanup_plugin EXIT' "$RELEASE_ALL" || fail "$RELEASE_ALL missing plugin cleanup trap"
+grep -qF 'plugins/obsidian-2ndbrain/versions.json' "$RELEASE_ALL" || fail "$RELEASE_ALL missing versions.json upload"
+grep -qF '"versions.json"' "$RELEASE_ALL" || fail "$RELEASE_ALL missing versions.json verify check"
+pass=$((pass+1))
+
+echo "release-script tests: $pass/5 passed"

@@ -134,7 +134,7 @@ release:
     # Search your knowledge base
     2nb search "authentication patterns"
 
-    # Set up local AI (optional)
+    # Set up AI (Google Gemini or Local Gemma)
     2nb ai setup
     ```
 
@@ -182,7 +182,7 @@ brews:
         # Or open an existing Obsidian vault
         2nb import-obsidian ~/my-obsidian-vault
 
-        # Set up local AI with Ollama
+        # Set up AI (Google Gemini or Local Gemma)
         2nb ai setup
 
       Shell completions are installed automatically. Restart your shell

@@ -18,8 +18,8 @@ version-swift:
 # Sync the Obsidian plugin's manifest.json + package.json + package-lock.json
 # to VERSION so the plugin releases at the product version (aligned from
 # 0.8.0 onward). Refuses to LOWER the plugin version (Obsidian/BRAT only see
-# increases as updates); minAppVersion is untouched; release CI fails on any
-# drift (parity guard in .github/workflows/release.yml).
+# increases as updates); minAppVersion is untouched; `make release-all` fails
+# on any drift (parity guard in scripts/release-all.sh).
 version-plugin:
 	@node scripts/sync-plugin-version.js
 
@@ -29,9 +29,9 @@ version-plugin:
 sync-skills:
 	@scripts/sync-skill.sh
 
-# Fail if any mirror has drifted from the embedded source (the CI parity guard,
-# same shape as the plugin-manifest-vs-VERSION gate in release.yml). Fix with
-# `make sync-skills`.
+# Fail if any mirror has drifted from the embedded source (release parity guard,
+# same shape as the plugin-manifest-vs-VERSION gate in scripts/release-all.sh).
+# Fix with `make sync-skills`.
 check-skills-sync:
 	@scripts/sync-skill.sh --check
 
@@ -158,8 +158,8 @@ package-app: build-app-release
 # Reads scripts/sign.env (gitignored). notarize-app produces a notarized,
 # Gatekeeper-clean SecondBrain-<VERSION>-arm64.dmg (app + DMG both stapled);
 # release-app additionally uploads it to the existing release v<VERSION> and
-# updates the Homebrew cask. Run release-app AFTER `make release` (CI creates the
-# release + ships CLI/plugin).
+# updates the Homebrew cask. Run release-app AFTER the v<VERSION> GitHub
+# release exists (`make release-all` handles both halves automatically).
 #
 # The pipeline is CHECKPOINTED (build/release-state-<VERSION>.json): a re-run
 # after any death resumes where it left off — no rebuild, no re-upload of an
@@ -175,9 +175,10 @@ release-app:
 release-app-status:
 	@bash scripts/release-app-local.sh --status
 
-# The one-command unified release: bump -> tag -> wait for CI (CLI formula +
-# plugin assets) -> sign/notarize/publish the app + cask -> verify everything
-# shipped at one version. BUMP=build|minor|major|none; SKIP_TESTS=1 for re-runs.
+# The one-command all-local unified release: preflight -> bump -> tag -> local
+# GoReleaser (CLI + formula) -> Obsidian plugin upload -> sign/notarize/publish
+# the app + cask -> verify everything shipped at one version.
+# BUMP=build|minor|major|none; SKIP_TESTS=1 for re-runs.
 # Canonical clone only (needs gitignored scripts/sign.env).
 release-all:
 	@bash scripts/release-all.sh
@@ -315,22 +316,14 @@ release:
 	@echo "Tag v$(VERSION) created and pushed"
 	@echo ""
 	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-	@echo "  Tag v$(VERSION) pushed — this is a TWO-STEP release."
+	@echo "  Tag v$(VERSION) pushed."
 	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 	@echo ""
-	@echo "GitHub Actions is now building (CLI only):"
-	@echo "  • CLI binaries (arm64 + x86_64) → formula 'twonb'"
-	@echo "  • Obsidian plugin assets"
-	@echo "  • the GitHub release v$(VERSION)"
-	@echo "  Monitor: https://github.com/apresai/2ndbrain/actions"
+	@echo "This target only bumps, commits, and tags (no GitHub Actions release job)."
+	@echo "Use 'make release-all' to publish CLI, Obsidian plugin, and macOS app locally,"
+	@echo "or resume the tagged release now with:"
 	@echo ""
-	@echo "  ⚠ THE MACOS APP IS NOT BUILT BY CI. Once the run above finishes,"
-	@echo "    finish the release locally (Developer ID sign + notarize + cask):"
-	@echo ""
-	@echo "        make release-app"
-	@echo ""
-	@echo "  Until you do, the cask still points at the PREVIOUS app version."
-	@echo "  (Next time: 'make release-all' runs both steps and verifies.)"
+	@echo "    make release-all BUMP=none SKIP_TESTS=1"
 
 release-local:
 	@echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -344,5 +337,10 @@ release-local:
 	fi
 	@git tag -a v$(VERSION) -m "Release v$(VERSION)" || true
 	@git push origin v$(VERSION) || true
-	goreleaser release --clean
+	@TOKEN="$$(gh auth token)"; \
+	env -u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS \
+		-u GOOGLE_CLOUD_PROJECT -u GCLOUD_PROJECT -u CLOUDSDK_CORE_PROJECT \
+		2NB_SKIP_KEYCHAIN=1 \
+		GITHUB_TOKEN="$$TOKEN" HOMEBREW_TAP_TOKEN="$$TOKEN" \
+		goreleaser release --clean
 	@echo "Local release v$(VERSION) complete"
