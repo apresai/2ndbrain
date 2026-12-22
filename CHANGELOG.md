@@ -7,7 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-(empty - ready for next release)
+### Added
+- **Live Gemini 4 elemental model discovery and configuration.** `2nb models discover --provider gemini` probes Google's Developer API (`v1beta`) and Vertex AI (`v1beta1`) through the 24h discovery cache and lists all GenAI-capable models sorted newest-first by release date, including the elemental Gemini 4 lineup (`gemini-helium`, `gemini-4-neon`, `gemini-4-hydrogen`, `gemini-4-carbon`, and Developer API alias `gemini-4-helium`). Added `gemini-helium` and `gemini-4-neon` to the built-in catalog, updated `gemini-4-carbon` pricing, marked `gemini-4-argon` deprecated (routes to Carbon at Carbon rates), and added per-model thinking depth support (`minimal` on Helium and flash-lite; `xhigh` on Hydrogen, Helium, and Neon; `high` cap on Carbon and Argon).
+- **One-step model switching and atomic multi-key config writes.** Added `2nb models use <model-id>` (`--provider`, `--type`, `--thinking`, `--dimensions`, `--test`, `--scope`) to probe, persist discovered models, clamp incompatible Gemini thinking depths, and activate a model in one command. `2nb config set` now accepts atomic multi-key `k1=v1 k2=v2 ...` pairs with staged rollback on validation error.
+- **Dynamic Gemini picker in macOS Settings.** **Settings > AI & Models** adds **Refresh Models** for live Gemini discovery, a deprecation banner with quick-switch buttons when a vault uses `gemini-4-argon`, an `europe-*` Vertex region warning for `gemini-helium`, single-call config reload, and atomic multi-key saves.
+
+### Changed
+- **Focused on Google Gemini and Local Gemma (`llama-local`).** Upgraded `google.golang.org/genai` to `v1.79.1` with explicit API version pinning (`v1beta` for Developer API, `v1beta1` for Vertex AI model discovery).
+
+### Removed
+- **Removed AWS Bedrock, OpenRouter, and Ollama providers.** Removed Bedrock (classic, mantle, Cohere rerank, `2nb config bedrock`, and all AWS SDK dependencies), OpenRouter, Ollama, live offer-file pricing fetchers, and dual-plane route syntax. Existing vaults configured with a removed provider still parse cleanly and surface an actionable migration prompt to switch to `gemini` or `llama-local`.
+
+### Fixed
+- **CLI and MCP reliability fixes.** Fixed `models discover --provider <name>` so provider filtering no longer corrupts the shared NEW/GONE baseline; fixed `models wizard` easy-mode selection to keep the configured default model; fixed `ai setup` to clear per-slot overrides when changing `ai.provider` and clear `ai.gemini.project` when selecting API key mode; fixed `search` flag mutation across calls; and recorded MCP tool-level `IsError` results as `OK=false` in `metrics.db`.
 
 ## [0.24.2] - 2026-11-23
 
