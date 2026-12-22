@@ -1,4 +1,4 @@
-.PHONY: test-live test-skill-eval build build-cli build-app run-app build-app-release package-app notarize-app release-app release-app-status release-all install clean clean-dmg test test-battery test-usage test-swift test-gui test-release-script test-all version-swift version-plugin set-version bump-major bump-minor bump-build release release-local update-changelog sync-skills check-skills-sync
+.PHONY: test-live test-skill-eval build build-cli build-app run-app build-app-release package-app notarize-app release-app release-app-status release-all install clean clean-dmg test check test-battery test-usage test-swift test-gui test-release-script test-all version-swift version-plugin set-version bump-major bump-minor bump-build release release-local update-changelog sync-skills check-skills-sync
 
 VERSION := $(shell cat VERSION | tr -d '\n')
 MAJOR := $(word 1,$(subst ., ,$(VERSION)))
@@ -219,6 +219,8 @@ clean-dmg:
 
 test: check-claude-md-size check-docs-links test-release-script
 	$(MAKE) -C cli test
+
+check: test
 
 # Golden-path end-to-end battery: one curated scenario per critical flow
 # (vault lifecycle, document CRUD, index rebuild, threshold, MCP lifecycle,

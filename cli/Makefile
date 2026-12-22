@@ -1,4 +1,4 @@
-.PHONY: build install clean clean-test-home test test-live test-e2e test-battery test-usage dev
+.PHONY: build install clean clean-test-home vet test test-live test-e2e test-battery test-usage dev
 
 BINARY := 2nb
 VERSION := $(shell cat ../VERSION | tr -d '\n')
@@ -60,11 +60,15 @@ REAL_GOPATH := $(shell go env GOPATH)
 HERMETIC_ENV = \
 	-u GEMINI_API_KEY -u GOOGLE_API_KEY -u GOOGLE_APPLICATION_CREDENTIALS \
 	-u GOOGLE_CLOUD_PROJECT -u GCLOUD_PROJECT -u CLOUDSDK_CORE_PROJECT \
+	AWS_EC2_METADATA_DISABLED=true \
 	2NB_SKIP_KEYCHAIN=1 \
 	HOME="$(TEST_HOME)" XDG_CONFIG_HOME="$(TEST_HOME)/config" XDG_CACHE_HOME="$(TEST_HOME)/cache" \
 	GOCACHE="$(REAL_GOCACHE)" GOMODCACHE="$(REAL_GOMODCACHE)" GOPATH="$(REAL_GOPATH)"
 
-test:
+vet:
+	go vet ./...
+
+test: vet
 	@mkdir -p "$(TEST_HOME)"
 	env $(HERMETIC_ENV) go test -race ./...
 
