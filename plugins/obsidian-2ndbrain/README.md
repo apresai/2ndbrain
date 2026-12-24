@@ -4,12 +4,12 @@ This Obsidian plugin is a thin wrapper that shells out to the local `2nb` CLI en
 
 All commands appear in the command palette under the **2ndbrain AI:** prefix.
 
-AI defaults to **AWS Bedrock** (Claude Haiku for generation, Amazon Nova for embeddings) via your AWS credentials. Keyword (BM25) search works even before AI is configured. This plugin is **desktop-only**.
+AI defaults to **Google Gemini** (`gemini-4-hydrogen` for generation, `gemini-embedding-2` for embeddings) via `GEMINI_API_KEY` or Vertex AI ADC, with optional offline **Local Gemma** (`llama-local`). Keyword (BM25) search works even before AI is configured. This plugin is **desktop-only**.
 
 ## Features
 
 * **Chat panel (ribbon icon):** A head-with-brain icon in the left ribbon (matching the SecondBrain app icon) toggles a right-sidebar chat where you converse with your vault. The conversation is truly multi-turn: follow-ups like "who owns it?" carry the prior turns, which the CLI condenses into a standalone retrieval query before answering, grounded in your notes with clickable source chips. Clicking the ribbon again closes the panel (the conversation resets with it). Also available as **2ndbrain AI: Open chat** in the command palette. Multi-turn needs a 2nb CLI with `ask --history`; with an older CLI each question stands alone.
-* **2ndbrain AI: Setup wizard:** Guided first-run flow: Download CLI → Connect AI (AWS Bedrock) → Index the vault. Opens automatically on first launch and is re-runnable any time from the command palette.
+* **2ndbrain AI: Setup wizard:** Guided first-run flow: Download CLI -> Connect AI (Google Gemini) -> Index the vault. Opens automatically on first launch and is re-runnable any time from the command palette.
 * **2ndbrain AI: Semantic Search:** Execute hybrid search queries (BM25 keyword + semantic similarity) across all vault markdown notes.
 * **2ndbrain AI: Ask AI (RAG Q&A):** Ask questions about your vault and receive answers generated from retrieved context with source citations.
 * **2ndbrain AI: Find Similar Notes:** Run a semantic search seeded from the active note's name to surface related documents.

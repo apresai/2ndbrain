@@ -334,10 +334,6 @@ var settableConfigKeys = []string{
 	"ai.rag_note_budget",
 	"ai.embed_concurrency",
 	"ai.reasoning_effort",
-	"ai.rerank.enabled",
-	"ai.rerank.provider",
-	"ai.rerank.model",
-	"ai.rerank.candidate_docs",
 	"ai.gemini.project",
 	"ai.gemini.location",
 	"ai.gemini.api_key_env",
@@ -348,7 +344,6 @@ var settableConfigKeys = []string{
 	"ai.llama.engine_path",
 	"ai.llama.gen_endpoint",
 	"ai.llama.embed_endpoint",
-	"ai.llama.rerank_endpoint",
 }
 
 func unknownConfigKeyError(key string) error {
@@ -385,14 +380,6 @@ func getConfigValue(cfg ai.AIConfig, key string) (string, error) {
 		return strconv.Itoa(cfg.EmbedConcurrency), nil
 	case "ai.reasoning_effort":
 		return cfg.ReasoningEffort, nil
-	case "ai.rerank.enabled":
-		return strconv.FormatBool(cfg.Rerank.Enabled), nil
-	case "ai.rerank.provider":
-		return cfg.EffectiveRerankProvider(), nil
-	case "ai.rerank.model":
-		return cfg.Rerank.Model, nil
-	case "ai.rerank.candidate_docs":
-		return strconv.Itoa(cfg.Rerank.CandidateDocs), nil
 	case "ai.gemini.project":
 		return cfg.Gemini.Project, nil
 	case "ai.gemini.location":
@@ -413,8 +400,6 @@ func getConfigValue(cfg ai.AIConfig, key string) (string, error) {
 		return cfg.Llama.GenEndpoint, nil
 	case "ai.llama.embed_endpoint":
 		return cfg.Llama.EmbedEndpoint, nil
-	case "ai.llama.rerank_endpoint":
-		return cfg.Llama.RerankEndpoint, nil
 	default:
 		return "", unknownConfigKeyError(key)
 	}
@@ -472,7 +457,6 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 		// single-provider workflows switch all slots together.
 		cfg.EmbeddingProvider = ""
 		cfg.GenerationProvider = ""
-		cfg.Rerank.Provider = ""
 		// Activating a provider clears its disabled flag. An active-but-disabled
 		// provider is contradictory: the CLI still runs it, but the GUI hides
 		// every one of its models, so the two surfaces disagree about the same
@@ -568,27 +552,14 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 			return fmt.Errorf("reasoning_effort must be one of %s (got %q); empty clears it and leaves the model's default", strings.Join(ai.ReasoningEfforts, ", "), value)
 		}
 		cfg.ReasoningEffort = v
-	case "ai.rerank.enabled":
-		b, err := parseConfigBool(key, value)
-		if err != nil {
-			return err
-		}
-		cfg.Rerank.Enabled = b
-	case "ai.rerank.provider":
-		return setSlotProvider(cfg, &cfg.Rerank.Provider, value)
-	case "ai.rerank.model":
-		cfg.SetRerankModel(value)
-	case "ai.rerank.candidate_docs":
-		n, err := strconv.Atoi(value)
-		if err != nil || n < 0 || n > 100 {
-			return fmt.Errorf("rerank.candidate_docs must be an integer between 0 and 100 (got %q); 0/unset resolves to the default %d", value, ai.DefaultRerankCandidateDocs)
-		}
-		cfg.Rerank.CandidateDocs = n
 	case "ai.gemini.project":
 		cfg.Gemini.Project = value
 	case "ai.gemini.location":
 		cfg.Gemini.Location = value
 	case "ai.gemini.api_key_env":
+		if strings.EqualFold(strings.TrimSpace(value), "GOOGLE_API_KEY") {
+			return fmt.Errorf("GOOGLE_API_KEY is prohibited by project policy; use GEMINI_API_KEY or Vertex AI ADC")
+		}
 		cfg.Gemini.APIKeyEnv = value
 	case "ai.gemini.use_vertex_ai":
 		b, err := parseConfigBool(key, value)
@@ -616,8 +587,6 @@ func setConfigValueWithRoot(cfg *ai.AIConfig, key, value, vaultRoot string) erro
 		cfg.Llama.GenEndpoint = value
 	case "ai.llama.embed_endpoint":
 		cfg.Llama.EmbedEndpoint = value
-	case "ai.llama.rerank_endpoint":
-		cfg.Llama.RerankEndpoint = value
 	default:
 		return unknownConfigKeyError(key)
 	}

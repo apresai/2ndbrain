@@ -69,33 +69,14 @@ func TestBuildArgsPerRole(t *testing.T) {
 	if !containsArgPair(embed, "-ub", "2048") || !containsArgPair(embed, "-b", "2048") || !containsArgPair(embed, "--ctx-size", "2048") || !containsArgPair(embed, "--pooling", "mean") {
 		t.Errorf("embed args missing flag-value adjacency for -ub, -b, --ctx-size, or --pooling: %v", embed)
 	}
-	if containsArg(embed, "--reranking") {
-		t.Errorf("embed args must not enable reranking: %v", embed)
-	}
 	if HostSupportsMetal() {
 		assertFlagValue(t, embed, "-ngl", "999")
 	}
 
-	// RoleRerank assertions
-	rerank := buildArgs(RoleSpec{Role: RoleRerank, ModelPath: "/m/r.gguf"}, 9002)
-	if !containsArg(rerank, "--reranking") {
-		t.Errorf("rerank args missing --reranking: %v", rerank)
-	}
-	assertFlagValue(t, rerank, "-m", "/m/r.gguf")
-	assertFlagValue(t, rerank, "--host", "127.0.0.1")
-	assertFlagValue(t, rerank, "--port", "9002")
-	assertFlagValue(t, rerank, "--pooling", "rank")
-	if !containsArgPair(rerank, "--pooling", "rank") {
-		t.Errorf("rerank args missing --pooling rank adjacency: %v", rerank)
-	}
-	if containsArg(rerank, "--embeddings") || containsArg(rerank, "--ctx-size") || containsArg(rerank, "-ub") {
-		t.Errorf("rerank must not contain embed flags: %v", rerank)
-	}
-
 	// RoleGen assertions
 	gen := buildArgs(RoleSpec{Role: RoleGen, ModelPath: "/m/g.gguf", ExtraArgs: []string{"--ctx-size", "8192"}}, 9003)
-	if containsArg(gen, "--embeddings") || containsArg(gen, "--reranking") {
-		t.Errorf("gen must not set embed/rerank flags: %v", gen)
+	if containsArg(gen, "--embeddings") {
+		t.Errorf("gen must not set embed flags: %v", gen)
 	}
 	assertFlagValue(t, gen, "-m", "/m/g.gguf")
 	assertFlagValue(t, gen, "--host", "127.0.0.1")

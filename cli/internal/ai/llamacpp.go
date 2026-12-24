@@ -24,10 +24,6 @@ const llamaProviderName = "llama-local"
 // unset on the llama-local provider.
 const DefaultLlamaEmbedModel = llama.DefaultEmbedModelID
 
-// DefaultLlamaRerankModel is the local cross-encoder rerank model id used when
-// ai.rerank.model is unset on the llama-local provider.
-const DefaultLlamaRerankModel = "bge-reranker-v2-m3"
-
 // The llama-local provider drives a local llama.cpp `llama-server` over its
 // OpenAI-compatible HTTP API. The server processes are supervised out-of-band by
 // the internal/llama manager (an always-on launchd agent); this provider only
@@ -74,13 +70,6 @@ func probeEndpointURL(ctx context.Context, endpoint string) bool {
 	}
 	resp.Body.Close()
 	return resp.StatusCode == http.StatusOK
-}
-
-func (e *LlamaEmbedder) baseURL(ctx context.Context) (string, bool) {
-	if e.endpoint != "" {
-		return e.endpoint, true
-	}
-	return llama.EndpointFor(ctx, llama.RoleEmbed)
 }
 
 func (e *LlamaEmbedder) ensureBaseURL(ctx context.Context) (string, error) {
@@ -410,13 +399,6 @@ func NewLlamaGenerator(model, endpoint string) *LlamaGenerator {
 
 func (g *LlamaGenerator) Name() string { return llamaProviderName }
 
-func (g *LlamaGenerator) baseURL(ctx context.Context) (string, bool) {
-	if g.endpoint != "" {
-		return g.endpoint, true
-	}
-	return llama.EndpointFor(ctx, llama.RoleGen)
-}
-
 func (g *LlamaGenerator) ensureBaseURL(ctx context.Context) (string, error) {
 	if g.endpoint != "" {
 		return g.endpoint, nil
@@ -541,128 +523,6 @@ func (g *LlamaGenerator) ListModels(_ context.Context) ([]ModelInfo, error) {
 	}}, nil
 }
 
-// LlamaReranker implements ai.RerankProvider against llama-server /v1/rerank (a
-// server started with --reranking --pooling rank). A cross-encoder scores the
-// query and each document jointly, so it consumes raw text (decoupled from the
-// embedder). internal/retrieve
-// resolves it from the active provider, so it only runs when the vault is on the
-// llama-local provider with ai.rerank.enabled.
-type LlamaReranker struct {
-	model    string
-	endpoint string
-	client   *http.Client
-	avail    availableCache
-}
-
-// NewLlamaReranker builds the rerank client.
-func NewLlamaReranker(model, endpoint string) *LlamaReranker {
-	return &LlamaReranker{
-		model:    model,
-		endpoint: endpoint,
-		client:   &http.Client{Timeout: localAttemptTimeout},
-	}
-}
-
-func (r *LlamaReranker) Name() string { return llamaProviderName }
-
-func (r *LlamaReranker) baseURL(ctx context.Context) (string, bool) {
-	if r.endpoint != "" {
-		return r.endpoint, true
-	}
-	return llama.EndpointFor(ctx, llama.RoleRerank)
-}
-
-func (r *LlamaReranker) ensureBaseURL(ctx context.Context) (string, error) {
-	if r.endpoint != "" {
-		return r.endpoint, nil
-	}
-	model := r.model
-	if model == "" {
-		model = DefaultLlamaRerankModel
-	}
-	return llama.EnsureEndpointFor(ctx, llama.RoleRerank, model)
-}
-
-func (r *LlamaReranker) Available(ctx context.Context) bool {
-	if v, hit := r.avail.get(); hit {
-		return v
-	}
-	if r.endpoint != "" {
-		ok := probeEndpointURL(ctx, r.endpoint)
-		r.avail.set(ok)
-		return ok
-	}
-	if _, ok := llama.EndpointFor(ctx, llama.RoleRerank); ok {
-		r.avail.set(true)
-		return true
-	}
-	model := r.model
-	if model == "" {
-		model = DefaultLlamaRerankModel
-	}
-	ok := llama.RoleCanStart(llama.RoleRerank, model)
-	r.avail.set(ok)
-	return ok
-}
-
-type llamaRerankRequest struct {
-	Model     string   `json:"model"`
-	Query     string   `json:"query"`
-	Documents []string `json:"documents"`
-	TopN      int      `json:"top_n,omitempty"`
-}
-
-type llamaRerankResponse struct {
-	Results []struct {
-		Index          int     `json:"index"`
-		RelevanceScore float64 `json:"relevance_score"`
-	} `json:"results"`
-}
-
-// Rerank scores each document against the query with the cross-encoder and
-// returns the hits (topN <= 0 means all). Indices refer back into docs.
-func (r *LlamaReranker) Rerank(ctx context.Context, query string, docs []string, topN int) ([]RerankHit, error) {
-	if len(docs) == 0 {
-		return nil, nil
-	}
-	base, err := r.ensureBaseURL(ctx)
-	if err != nil {
-		return nil, err
-	}
-	llama.TouchRoleActivity(llama.RoleRerank)
-	body, err := json.Marshal(llamaRerankRequest{Model: r.model, Query: query, Documents: docs, TopN: topN})
-	if err != nil {
-		return nil, fmt.Errorf("marshal rerank request: %w", err)
-	}
-	respBody, err := llamaPost(ctx, r.client, base+"/v1/rerank", body)
-	if err != nil {
-		return nil, err
-	}
-	var resp llamaRerankResponse
-	if err := json.Unmarshal(respBody, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshal rerank response: %w", err)
-	}
-	hits := make([]RerankHit, 0, len(resp.Results))
-	for _, d := range resp.Results {
-		if d.Index < 0 || d.Index >= len(docs) {
-			return nil, fmt.Errorf("invalid rerank index %d", d.Index)
-		}
-		hits = append(hits, RerankHit{Index: d.Index, Score: d.RelevanceScore})
-	}
-	return hits, nil
-}
-
-var _ RerankProvider = (*LlamaReranker)(nil)
-
-// llamaRerankModel resolves the local rerank model: the configured id, else the
-// local default.
-func llamaRerankModel(aiCfg AIConfig) string {
-	if aiCfg.Rerank.Model != "" {
-		return aiCfg.Rerank.Model
-	}
-	return DefaultLlamaRerankModel
-}
-
 // InitLlama creates and registers the llama-local providers.
 func InitLlama(_ context.Context, reg *Registry, cfg LlamaConfig, aiCfg AIConfig) error {
 	embedModel, embedDims := DefaultLlamaEmbedModel, 768
@@ -685,14 +545,6 @@ func InitLlama(_ context.Context, reg *Registry, cfg LlamaConfig, aiCfg AIConfig
 	}
 	generator := NewLlamaGenerator(genModel, cfg.GenEndpoint)
 	reg.RegisterGenerator(llamaProviderName, generator)
-
-	// Register the local reranker only when reranking is enabled and routed to
-	// llama-local.
-	if aiCfg.RerankEnabled() {
-		if rp := aiCfg.EffectiveRerankProvider(); rp == "" || rp == llamaProviderName {
-			reg.RegisterReranker(llamaProviderName, NewLlamaReranker(llamaRerankModel(aiCfg), cfg.RerankEndpoint))
-		}
-	}
 
 	return nil
 }

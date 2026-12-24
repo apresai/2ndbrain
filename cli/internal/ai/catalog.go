@@ -187,20 +187,6 @@ func BuiltinCatalog() []ModelInfo {
 		})
 	}
 
-	// Rerank (local cross-encoder; optional stage, default OFF)
-	models = append(models, ModelInfo{
-		ID:             "bge-reranker-v2-m3",
-		Name:           "BGE Reranker v2 m3",
-		Provider:       llamaProviderName,
-		Type:           "rerank",
-		ContextLen:     8192,
-		Local:          true,
-		Tier:           TierVerified,
-		ConfigHint:     configHint(llamaProviderName, "rerank", "bge-reranker-v2-m3"),
-		Notes:          "local cross-encoder reranker (bundled llama.cpp); default OFF",
-		InvokeStrategy: StrategyLlamaRerank,
-	})
-
 	for i := range models {
 		switch {
 		case models[i].Local:
@@ -218,8 +204,6 @@ func configHint(provider, modelType, modelID string) string {
 	switch modelType {
 	case "embedding":
 		return fmt.Sprintf("2nb config set ai.provider %s && 2nb config set ai.embedding_model %s", provider, modelID)
-	case "rerank":
-		return fmt.Sprintf("2nb config set ai.rerank.model %s && 2nb config set ai.rerank.enabled true", modelID)
 	default:
 		return fmt.Sprintf("2nb config set ai.provider %s && 2nb config set ai.generation_model %s", provider, modelID)
 	}

@@ -18,7 +18,6 @@ func TestInferProvider(t *testing.T) {
 		{"embeddinggemma-2", "llama-local"},
 		{"gemma4-e2b", "llama-local"},
 		{"gemma4-e4b", "llama-local"},
-		{"bge-reranker-v2-m3", "llama-local"},
 		{"unknown-model-id", ""},
 	}
 	for _, tt := range tests {
@@ -38,7 +37,6 @@ func TestInferModelType(t *testing.T) {
 	}{
 		{"gemini-embedding-2", "embedding"},
 		{"embeddinggemma-2", "embedding"},
-		{"bge-reranker-v2-m3", "rerank"},
 		{"gemini-4-hydrogen", "generation"},
 		{"gemma4-e2b", "generation"},
 	}

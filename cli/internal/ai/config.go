@@ -46,10 +46,7 @@ type AIConfig struct {
 	// Resolved via ResolveReasoningEffort.
 	ReasoningEffort string       `yaml:"reasoning_effort,omitempty" json:"reasoning_effort,omitempty"`
 	Gemini          GeminiConfig `yaml:"gemini,omitempty" json:"gemini,omitempty"`
-	// Rerank configures the optional cross-encoder rerank stage (default OFF);
-	// resolved via RerankEnabled / ResolveRerankModel / ResolveRerankCandidateDocs.
-	Rerank RerankConfig `yaml:"rerank,omitempty" json:"rerank,omitempty"`
-	Llama  LlamaConfig  `yaml:"llama,omitempty" json:"llama,omitempty"`
+	Llama           LlamaConfig  `yaml:"llama,omitempty" json:"llama,omitempty"`
 }
 
 // GeminiConfig holds settings for Google Cloud Vertex AI and Gemini API.
@@ -62,19 +59,6 @@ type GeminiConfig struct {
 	Disabled    bool   `yaml:"disabled,omitempty" json:"disabled,omitempty"`
 }
 
-// RerankConfig configures the optional local cross-encoder rerank stage that
-// reorders hybrid-search candidates by cross-encoder relevance. Default OFF.
-type RerankConfig struct {
-	Enabled bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
-	// Provider optionally overrides ai.provider for reranking.
-	Provider string `yaml:"provider,omitempty" json:"provider,omitempty"`
-	// Model is the rerank model id; empty resolves to DefaultRerankModel.
-	Model string `yaml:"model,omitempty" json:"model,omitempty"`
-	// CandidateDocs is the over-fetch pool size; <=0 resolves to
-	// DefaultRerankCandidateDocs.
-	CandidateDocs int `yaml:"candidate_docs,omitempty" json:"candidate_docs,omitempty"`
-}
-
 // SetGenerationModel sets the generation model id.
 func (c *AIConfig) SetGenerationModel(id string) {
 	c.GenerationModel = id
@@ -83,11 +67,6 @@ func (c *AIConfig) SetGenerationModel(id string) {
 // SetEmbeddingModel sets the embedding model id.
 func (c *AIConfig) SetEmbeddingModel(id string) {
 	c.EmbeddingModel = id
-}
-
-// SetRerankModel sets the rerank model id.
-func (c *AIConfig) SetRerankModel(id string) {
-	c.Rerank.Model = id
 }
 
 // EffectiveEmbeddingProvider returns the provider governing the embedding slot
@@ -108,15 +87,6 @@ func (c AIConfig) EffectiveGenerationProvider() string {
 	return c.Provider
 }
 
-// EffectiveRerankProvider returns the provider governing the rerank slot
-// (ai.rerank.provider when set, otherwise ai.provider).
-func (c AIConfig) EffectiveRerankProvider() string {
-	if c.Rerank.Provider != "" {
-		return c.Rerank.Provider
-	}
-	return c.Provider
-}
-
 // IsMixedProviders reports whether embedding and generation resolve to distinct
 // non-empty providers (e.g., local llama-local embeddings + cloud gemini generation).
 func (c AIConfig) IsMixedProviders() bool {
@@ -125,9 +95,9 @@ func (c AIConfig) IsMixedProviders() bool {
 }
 
 // ActiveProviders returns the deduplicated list of non-empty providers needed
-// by the active embedding, generation, and (when enabled) rerank slots.
+// by the active embedding and generation slots.
 func (c AIConfig) ActiveProviders() []string {
-	seen := make(map[string]bool, 3)
+	seen := make(map[string]bool, 2)
 	var out []string
 	add := func(p string) {
 		if p != "" && !seen[p] {
@@ -137,46 +107,20 @@ func (c AIConfig) ActiveProviders() []string {
 	}
 	add(c.EffectiveEmbeddingProvider())
 	add(c.EffectiveGenerationProvider())
-	if c.RerankEnabled() {
-		add(c.EffectiveRerankProvider())
-	}
 	if len(out) == 0 && c.Provider != "" {
 		out = append(out, c.Provider)
 	}
 	return out
 }
 
-// GenerationRoute, EmbeddingRoute, and RerankRoute return the (provider, id)
-// route key for each slot.
+// GenerationRoute and EmbeddingRoute return the (provider, id) route key for
+// each slot.
 func (c AIConfig) GenerationRoute() RouteKey {
 	return RouteKey{Provider: c.EffectiveGenerationProvider(), ID: c.GenerationModel}
 }
 
 func (c AIConfig) EmbeddingRoute() RouteKey {
 	return RouteKey{Provider: c.EffectiveEmbeddingProvider(), ID: c.EmbeddingModel}
-}
-
-func (c AIConfig) RerankRoute() RouteKey {
-	return RouteKey{Provider: c.EffectiveRerankProvider(), ID: c.ResolveRerankModel()}
-}
-
-// RerankEnabled reports whether the rerank stage is on.
-func (c AIConfig) RerankEnabled() bool { return c.Rerank.Enabled }
-
-// ResolveRerankModel returns the configured rerank model or the default.
-func (c AIConfig) ResolveRerankModel() string {
-	if c.Rerank.Model != "" {
-		return c.Rerank.Model
-	}
-	return DefaultRerankModel
-}
-
-// ResolveRerankCandidateDocs returns the over-fetch pool size or the default.
-func (c AIConfig) ResolveRerankCandidateDocs() int {
-	if c.Rerank.CandidateDocs > 0 {
-		return c.Rerank.CandidateDocs
-	}
-	return DefaultRerankCandidateDocs
 }
 
 // ResolveHybridWeights returns the BM25 and vector weights for RRF fusion, each
@@ -277,16 +221,6 @@ const (
 	DefaultRAGMaxNotes           = 10    // hard cap on notes in the context, below the candidate over-fetch
 )
 
-const (
-	// DefaultRerankModel is the local cross-encoder rerank model served by the
-	// bundled llama.cpp engine.
-	DefaultRerankModel = "bge-reranker-v2-m3"
-	// DefaultRerankCandidateDocs is the over-fetch pool the reranker reorders:
-	// retrieval returns this many candidates, the cross-encoder scores them, and
-	// the caller's limit decides how many survive.
-	DefaultRerankCandidateDocs = 50
-)
-
 // ResolveRAGContextBudget returns the total RAG context budget in runes,
 // defaulting when unset (<= 0).
 func (c AIConfig) ResolveRAGContextBudget() int {
@@ -311,12 +245,11 @@ type LlamaConfig struct {
 	// EnginePath overrides the resolved llama-server binary (normally found as a
 	// bundled sibling, in the cache, or on PATH).
 	EnginePath string `yaml:"engine_path,omitempty" json:"engine_path,omitempty"`
-	// GenEndpoint / EmbedEndpoint / RerankEndpoint pin a role's base URL instead
-	// of resolving it from the running engine's sidecar. Normally empty; set for
-	// a manually-started server or in tests.
-	GenEndpoint    string `yaml:"gen_endpoint,omitempty" json:"gen_endpoint,omitempty"`
-	EmbedEndpoint  string `yaml:"embed_endpoint,omitempty" json:"embed_endpoint,omitempty"`
-	RerankEndpoint string `yaml:"rerank_endpoint,omitempty" json:"rerank_endpoint,omitempty"`
+	// GenEndpoint / EmbedEndpoint pin a role's base URL instead of resolving it
+	// from the running engine's sidecar. Normally empty; set for a manually-
+	// started server or in tests.
+	GenEndpoint   string `yaml:"gen_endpoint,omitempty" json:"gen_endpoint,omitempty"`
+	EmbedEndpoint string `yaml:"embed_endpoint,omitempty" json:"embed_endpoint,omitempty"`
 	// Disabled silences the provider in the catalog and GUI selection.
 	// Absent == enabled. Ships disabled (opt-in).
 	Disabled bool `yaml:"disabled,omitempty" json:"disabled,omitempty"`
@@ -528,8 +461,8 @@ func (c AIConfig) Validate(vaultRoot string) []string {
 	if IsRemovedProvider(c.GenerationProvider) {
 		issues = append(issues, removedProviderMessage("ai.generation_provider", c.GenerationProvider))
 	}
-	if IsRemovedProvider(c.Rerank.Provider) {
-		issues = append(issues, removedProviderMessage("ai.rerank.provider", c.Rerank.Provider))
+	if strings.EqualFold(strings.TrimSpace(c.Gemini.APIKeyEnv), "GOOGLE_API_KEY") {
+		issues = append(issues, "ai.gemini.api_key_env is set to GOOGLE_API_KEY, which is prohibited; use GEMINI_API_KEY or Vertex AI ADC.")
 	}
 
 	check := func(slot, activeProvider, override, modelID string) {

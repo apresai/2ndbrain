@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/apresai/2ndbrain/internal/ai"
 	"github.com/apresai/2ndbrain/internal/llama"
 	"github.com/apresai/2ndbrain/internal/output"
 	"github.com/spf13/cobra"
@@ -21,10 +20,10 @@ var aiEngineCmd = &cobra.Command{
 	Use:   "engine",
 	Short: "Manage the bundled local inference engine (llama.cpp)",
 	Long: `Manage the always-on local inference engine that powers the "llama-local"
-provider (Gemma 4 generation, EmbeddingGemma embeddings, and cross-encoder
-reranking). The engine runs as a launchd background agent, decoupled from any
-GUI: it starts at login and stays resident until stopped. The Go CLI never links
-llama.cpp — it talks to the engine over localhost HTTP.`,
+provider (Gemma 4 generation and EmbeddingGemma embeddings). The engine runs as
+a launchd background agent, decoupled from any GUI: it starts at login and stays
+resident until stopped. The Go CLI never links llama.cpp; it talks to the engine
+over localhost HTTP.`,
 	// Bare `2nb ai engine` shows status, matching the other parent commands.
 	RunE: runAIEngineStatus,
 }
@@ -32,7 +31,6 @@ llama.cpp — it talks to the engine over localhost HTTP.`,
 var (
 	engineServeGen           string
 	engineServeEmbed         string
-	engineServeRerank        string
 	engineServeEngine        string
 	engineServeIdleTimeout   time.Duration
 	engineInstallCmdOverride string
@@ -52,7 +50,6 @@ func init() {
 	)
 	aiEngineServeCmd.Flags().StringVar(&engineServeGen, "gen-model", "", "generation model id to serve")
 	aiEngineServeCmd.Flags().StringVar(&engineServeEmbed, "embed-model", "", "embedding model id to serve")
-	aiEngineServeCmd.Flags().StringVar(&engineServeRerank, "rerank-model", "", "rerank model id to serve")
 	aiEngineServeCmd.Flags().StringVar(&engineServeEngine, "engine-path", "", "override the llama-server binary path")
 	aiEngineServeCmd.Flags().DurationVar(&engineServeIdleTimeout, "idle-timeout", 0, "stop after idle duration with no activity (e.g. 10m); 0 to disable")
 	aiEngineInstallCmd.Flags().StringVar(&engineInstallCmdOverride, "command", "", "path to the 2nb binary the agent should run (default: this binary)")
@@ -122,29 +119,23 @@ var aiEngineRmCmd = &cobra.Command{
 }
 
 func runAIEngineServe(cmd *cobra.Command, _ []string) error {
-	gen, embed, rerank, enginePath := engineServeGen, engineServeEmbed, engineServeRerank, engineServeEngine
+	gen, embed, enginePath := engineServeGen, engineServeEmbed, engineServeEngine
 
 	// No models on the command line (a hand-run serve): fall back to the open
 	// vault's config. Under launchd the models are baked into the plist args by
 	// `install`, so this path isn't taken at login.
-	if gen == "" && embed == "" && rerank == "" {
+	if gen == "" && embed == "" {
 		if v, err := openVault(); err == nil {
 			defer v.Close()
 			cfg := v.Config.AI
 			gen, embed = cfg.GenerationModel, cfg.EmbeddingModel
-			if cfg.Rerank.Enabled {
-				rerank = cfg.Rerank.Model
-				if rerank == "" {
-					rerank = ai.DefaultLlamaRerankModel
-				}
-			}
 			if enginePath == "" {
 				enginePath = cfg.Llama.EnginePath
 			}
 		}
 	}
 
-	specs, warnings := engineSpecsFor(gen, embed, rerank)
+	specs, warnings := engineSpecsFor(gen, embed)
 	for _, w := range warnings {
 		fmt.Fprintln(os.Stderr, "warning:", w)
 	}
@@ -167,7 +158,7 @@ func runAIEngineServe(cmd *cobra.Command, _ []string) error {
 
 // engineSpecsFor resolves configured model ids to RoleSpecs, skipping (with a
 // warning) any model that isn't in the manifest or hasn't been downloaded.
-func engineSpecsFor(gen, embed, rerank string) ([]llama.RoleSpec, []string) {
+func engineSpecsFor(gen, embed string) ([]llama.RoleSpec, []string) {
 	var specs []llama.RoleSpec
 	var warnings []string
 	add := func(role llama.Role, id string) {
@@ -191,14 +182,13 @@ func engineSpecsFor(gen, embed, rerank string) ([]llama.RoleSpec, []string) {
 			return
 		}
 		if _, err := os.Stat(path); err != nil {
-			warnings = append(warnings, fmt.Sprintf("%s model %q not downloaded — run: 2nb ai engine pull %s", role, id, id))
+			warnings = append(warnings, fmt.Sprintf("%s model %q not downloaded: run `2nb ai engine pull %s`", role, id, id))
 			return
 		}
 		specs = append(specs, llama.RoleSpec{Role: role, ModelPath: path})
 	}
 	add(llama.RoleGen, gen)
 	add(llama.RoleEmbed, embed)
-	add(llama.RoleRerank, rerank)
 	return specs, warnings
 }
 
@@ -233,17 +223,11 @@ func runAIEngineInstall(cmd *cobra.Command, _ []string) error {
 	// Resolve the vault's model choices to bake into the plist so serve is
 	// deterministic at login without needing an open vault.
 	var extra []string
-	var gen, embed, rerank string
+	var gen, embed string
 	if v, err := openVault(); err == nil {
 		defer v.Close()
 		cfg := v.Config.AI
 		gen, embed = cfg.GenerationModel, cfg.EmbeddingModel
-		if cfg.Rerank.Enabled {
-			rerank = cfg.Rerank.Model
-			if rerank == "" {
-				rerank = ai.DefaultLlamaRerankModel
-			}
-		}
 		if cfg.Llama.EnginePath != "" {
 			extra = append(extra, "--engine-path", cfg.Llama.EnginePath)
 		}
@@ -251,10 +235,10 @@ func runAIEngineInstall(cmd *cobra.Command, _ []string) error {
 
 	// Refuse to install an agent with nothing local to serve: on a non-local
 	// vault serve would find no manifest models, exit non-zero, and launchd's
-	// KeepAlive would restart-loop it. (Not-yet-downloaded local models are OK —
+	// KeepAlive would restart-loop it. (Not-yet-downloaded local models are OK:
 	// that's the install-then-`pull` flow.) If the vault isn't configured for
 	// local models yet, fall back to any cached default weights in ModelsCacheDir.
-	if !anyLocalModelConfigured(gen, embed, rerank) {
+	if !anyLocalModelConfigured(gen, embed) {
 		gen, embed = "", ""
 		// Prefer the current default embedder; fall back to the legacy 300M
 		// weights when only those are cached.
@@ -280,7 +264,7 @@ func runAIEngineInstall(cmd *cobra.Command, _ []string) error {
 			}
 		}
 	}
-	if !anyLocalModelConfigured(gen, embed, rerank) {
+	if !anyLocalModelConfigured(gen, embed) {
 		return fmt.Errorf("no local models configured for this vault; set ai.provider=llama-local and a local ai.embedding_model/ai.generation_model (e.g. embeddinggemma-2 / gemma4-e4b) before installing the engine agent")
 	}
 	if gen != "" {
@@ -288,9 +272,6 @@ func runAIEngineInstall(cmd *cobra.Command, _ []string) error {
 	}
 	if embed != "" {
 		extra = append(extra, "--embed-model", embed)
-	}
-	if rerank != "" {
-		extra = append(extra, "--rerank-model", rerank)
 	}
 
 	if err := llama.InstallAgent(exe, extra); err != nil {

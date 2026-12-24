@@ -41,10 +41,10 @@ func TestVendorPolicy_SaveLoadClear_RoundTrip(t *testing.T) {
 		Provider: "gemini", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"google"},
 	})
 	mustSavePolicy(t, ScopeGlobal, "", VendorPolicy{
-		Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"baai"},
+		Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"other"},
 	})
 	mustSavePolicy(t, ScopeVault, vaultRoot, VendorPolicy{
-		Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"Google", " baai ", "google"},
+		Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"Google", " other ", "google"},
 	})
 
 	policies, _ := LoadVendorPolicies(vaultRoot)
@@ -58,8 +58,8 @@ func TestVendorPolicy_SaveLoadClear_RoundTrip(t *testing.T) {
 	if local.Scope != ScopeVault {
 		t.Errorf("llama-local provenance = %q, want vault", local.Scope)
 	}
-	if got := strings.Join(local.Vendors, ","); got != "baai,google" {
-		t.Errorf("llama-local vendors = %q, want baai,google", got)
+	if got := strings.Join(local.Vendors, ","); got != "google,other" {
+		t.Errorf("llama-local vendors = %q, want google,other", got)
 	}
 	gem, ok := findPolicy(policies, "gemini")
 	if !ok || gem.Scope != ScopeGlobal {
@@ -71,8 +71,8 @@ func TestVendorPolicy_SaveLoadClear_RoundTrip(t *testing.T) {
 		t.Fatalf("clear vault llama-local: removed=%v err=%v", removed, err)
 	}
 	local, ok = findPolicy(loadPoliciesNoWarn(t, vaultRoot), "llama-local")
-	if !ok || local.Scope != ScopeGlobal || strings.Join(local.Vendors, ",") != "baai" {
-		t.Fatalf("after vault clear expected global baai policy, got %+v ok=%v", local, ok)
+	if !ok || local.Scope != ScopeGlobal || strings.Join(local.Vendors, ",") != "other" {
+		t.Fatalf("after vault clear expected global other policy, got %+v ok=%v", local, ok)
 	}
 
 	if removed, err := ClearVendorPolicy(ScopeGlobal, "", "llama-local"); err != nil || !removed {
@@ -154,9 +154,9 @@ func TestApplyVendorPolicy_Precedence(t *testing.T) {
 	}}
 	models := []ModelInfo{
 		{ID: "embeddinggemma-2", Provider: "llama-local", Type: "embedding", Enabled: Ptr(false)},
-		{ID: "bge-reranker-v2-m3", Provider: "llama-local", Type: "rerank", Enabled: Ptr(true)},
+		{ID: "custom-local-model", Provider: "llama-local", Type: "generation", Enabled: Ptr(true)},
 		{ID: "gemma4-e2b", Provider: "llama-local", Type: "generation"},
-		{ID: "bge-reranker-v2-m3", Provider: "llama-local", Type: "rerank"},
+		{ID: "custom-local-model", Provider: "llama-local", Type: "generation"},
 		{ID: "gemini-4-hydrogen", Provider: "gemini", Type: "generation"},
 	}
 
@@ -175,7 +175,7 @@ func TestApplyVendorPolicy_Precedence(t *testing.T) {
 		t.Error("nil-Enabled google model should flip to enabled")
 	}
 	if models[3].Enabled == nil || *models[3].Enabled {
-		t.Error("nil-Enabled baai model should flip to disabled")
+		t.Error("nil-Enabled other model should flip to disabled")
 	}
 	if models[4].Enabled != nil {
 		t.Error("model on a provider without a policy must keep its nil tri-state")
@@ -188,7 +188,7 @@ func TestApplyVendorPolicy_ActiveGuard(t *testing.T) {
 	cfg.GenerationModel = "gemma4-e2b"
 	cfg.EmbeddingModel = "embeddinggemma-2"
 	policies := []ScopedVendorPolicy{{
-		VendorPolicy: VendorPolicy{Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"baai"}},
+		VendorPolicy: VendorPolicy{Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"other"}},
 		Scope:        ScopeVault,
 	}}
 	models := []ModelInfo{
@@ -217,40 +217,20 @@ func TestApplyVendorPolicy_ActiveGuard(t *testing.T) {
 	}
 }
 
-func TestApplyVendorPolicy_RerankGuard(t *testing.T) {
-	setupHome(t)
-	cfg := DefaultAIConfig()
-	cfg.Rerank.Enabled = true
-	policies := []ScopedVendorPolicy{{
-		VendorPolicy: VendorPolicy{Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"google"}},
-		Scope:        ScopeVault,
-	}}
-	models := []ModelInfo{
-		{ID: cfg.ResolveRerankModel(), Provider: "llama-local", Type: "rerank"},
-	}
-	warnings := applyVendorPolicy(models, policies, VendorPolicyActiveGuard(cfg))
-	if models[0].Enabled == nil || !*models[0].Enabled {
-		t.Error("active rerank model must never be policy-disabled while rerank is enabled")
-	}
-	if len(warnings) != 1 {
-		t.Fatalf("expected 1 warning, got %v", warnings)
-	}
-}
-
 func TestApplyVendorPolicy_DiscoveredEntriesDisabled(t *testing.T) {
 	policies := []ScopedVendorPolicy{{
 		VendorPolicy: VendorPolicy{Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"google"}},
 		Scope:        ScopeVault,
 	}}
 	discovered := []ModelInfo{
-		{ID: "bge-reranker-v2-m3", Provider: "llama-local", Type: "rerank", Tier: TierUnverified},
+		{ID: "custom-local-model", Provider: "llama-local", Type: "generation", Tier: TierUnverified},
 		{ID: "gemma4-e2b", Provider: "llama-local", Type: "generation", Tier: TierUnverified},
 	}
 	if warnings := applyVendorPolicy(discovered, policies, nil); len(warnings) != 0 {
 		t.Fatalf("unexpected warnings: %v", warnings)
 	}
 	if discovered[0].Enabled == nil || *discovered[0].Enabled {
-		t.Error("discovered baai model should arrive pre-disabled")
+		t.Error("discovered non-google model should arrive pre-disabled")
 	}
 	if discovered[1].Enabled == nil || !*discovered[1].Enabled {
 		t.Error("discovered google model should arrive enabled")
@@ -284,7 +264,6 @@ func TestBuildModelList_VendorPolicy_EndToEnd(t *testing.T) {
 	cfg.Llama.Disabled = false
 	cfg.GenerationModel = "gemma4-e2b"
 	cfg.EmbeddingModel = "embeddinggemma-2"
-	cfg.Rerank.Enabled = true
 	result, err := BuildModelList(context.Background(), MergedListOptions{Config: cfg, VaultRoot: vaultRoot})
 	if err != nil {
 		t.Fatalf("BuildModelList: %v", err)
@@ -299,8 +278,8 @@ func TestBuildModelList_VendorPolicy_EndToEnd(t *testing.T) {
 	if m := byID["gemma4-e2b"]; m.Enabled == nil || !*m.Enabled {
 		t.Errorf("gemma4-e2b (google) should be policy-enabled, got %v", m.Enabled)
 	}
-	if m := byID["bge-reranker-v2-m3"]; m.Enabled == nil || !*m.Enabled {
-		t.Errorf("active rerank model must stay enabled, got %v", m.Enabled)
+	if m := byID["embeddinggemma-2"]; m.Enabled == nil || !*m.Enabled {
+		t.Errorf("embeddinggemma-2 (google) should be policy-enabled, got %v", m.Enabled)
 	}
 }
 
@@ -311,7 +290,7 @@ func TestBuildModelList_VendorPolicy_ExplicitOverrideWins(t *testing.T) {
 		Provider: "llama-local", Mode: VendorPolicyModeEnableOnly, Vendors: []string{"google"},
 	})
 	if err := SaveUserCatalogEntry(ScopeVault, vaultRoot, ModelInfo{
-		ID: "bge-reranker-v2-m3", Provider: "llama-local", Tier: TierUserVerified, Enabled: Ptr(true),
+		ID: "custom-local-model", Provider: "llama-local", Type: "generation", Tier: TierUserVerified, Enabled: Ptr(true),
 	}); err != nil {
 		t.Fatalf("save override: %v", err)
 	}
@@ -324,12 +303,12 @@ func TestBuildModelList_VendorPolicy_ExplicitOverrideWins(t *testing.T) {
 	}
 	found := false
 	for _, m := range result.Verified {
-		if m.Provider == "llama-local" && m.ID == "bge-reranker-v2-m3" {
+		if m.Provider == "llama-local" && m.ID == "custom-local-model" {
 			found = true
 		}
 	}
 	if !found {
-		t.Error("explicitly enabled bge-reranker-v2-m3 must survive a google-only policy")
+		t.Error("explicitly enabled custom-local-model must survive a google-only policy")
 	}
 }
 
@@ -340,7 +319,7 @@ func TestModelEnabledOverrides_And_Clear(t *testing.T) {
 	entries := []ModelInfo{
 		{ID: "gemma4-e4b", Provider: "llama-local", Tier: TierUserVerified, Enabled: Ptr(false), TestedAt: "2026-07-01T00:00:00Z"},
 		{ID: "gemma4-e2b", Provider: "llama-local", Tier: TierUserVerified, Enabled: Ptr(true)},
-		{ID: "bge-reranker-v2-m3", Provider: "llama-local", Tier: TierUserVerified},
+		{ID: "embeddinggemma-2", Provider: "llama-local", Tier: TierUserVerified},
 		{ID: "gemini-4-carbon", Provider: "gemini", Tier: TierUserVerified, Enabled: Ptr(false)},
 	}
 	for _, e := range entries {
@@ -396,10 +375,8 @@ func TestKnownVendorSlugs_UnionsCatalogAndStaticVocabulary(t *testing.T) {
 		t.Errorf("expected google in known gemini vendor slugs: %v", gemKnown)
 	}
 	llamaKnown := KnownVendorSlugs("llama-local", BuiltinCatalog())
-	for _, want := range []string{"google", "baai"} {
-		if !llamaKnown[want] {
-			t.Errorf("expected %q in known llama-local vendor slugs: %v", want, llamaKnown)
-		}
+	if !llamaKnown["google"] || llamaKnown["baai"] {
+		t.Errorf("expected only google in known llama-local vendor slugs: %v", llamaKnown)
 	}
 	if other := KnownVendorSlugs("unknown", BuiltinCatalog()); len(other) != 0 {
 		t.Errorf("unknown provider should have no slugs, got %v", other)

@@ -336,8 +336,8 @@ func TestContract_ModelsListPickerSchemaJSON(t *testing.T) {
 		if m.Recommended {
 			foundRecommended = true
 		}
-		if m.ID == "amazon.nova-2-multimodal-embeddings-v1:0" && m.InvokeStrategy == "" {
-			t.Errorf("nova embed missing invoke_strategy")
+		if m.ID == "embeddinggemma-2" && m.InvokeStrategy == "" {
+			t.Errorf("embeddinggemma-2 missing invoke_strategy")
 		}
 	}
 	if !foundDerived {

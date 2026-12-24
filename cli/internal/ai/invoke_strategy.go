@@ -5,12 +5,8 @@ const (
 	// StrategyLlamaChat is localhost llama.cpp llama-server /v1/chat/completions.
 	StrategyLlamaChat = "llama_chat"
 
-	// StrategyLlamaEmbeddings is localhost llama-server /v1/embeddings.
+	// StrategyLlamaEmbeddings is localhost llama.cpp llama-server /v1/embeddings.
 	StrategyLlamaEmbeddings = "llama_embeddings"
-
-	// StrategyLlamaRerank is localhost llama-server /v1/rerank (cross-encoder,
-	// --reranking --pooling rank).
-	StrategyLlamaRerank = "llama_rerank"
 )
 
 // KnownInvokeStrategies returns the full list of recognized strategies.
@@ -18,7 +14,6 @@ func KnownInvokeStrategies() []string {
 	return []string{
 		StrategyLlamaChat,
 		StrategyLlamaEmbeddings,
-		StrategyLlamaRerank,
 	}
 }
 

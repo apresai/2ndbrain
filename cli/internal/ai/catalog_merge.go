@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"sort"
-	"sync"
 	"time"
 )
 
@@ -166,17 +165,7 @@ func applyStatusChecks(ctx context.Context, catalog []ModelInfo, cfg AIConfig) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	var (
-		geminiOK bool
-		wg       sync.WaitGroup
-	)
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		geminiOK = CheckGeminiCredentials(ctx, cfg.Gemini)
-	}()
-	wg.Wait()
-
+	geminiOK := CheckGeminiCredentials(ctx, cfg.Gemini)
 	for i := range catalog {
 		if catalog[i].Provider == "gemini" {
 			catalog[i].CredsOK = &geminiOK

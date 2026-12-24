@@ -30,7 +30,6 @@ func TestVendorOf_LlamaLocal(t *testing.T) {
 		{"embeddinggemma-2", "google", "Google", "Gemma"},
 		{"gemma4-e2b", "google", "Google", "Gemma"},
 		{"gemma4-e4b", "google", "Google", "Gemma"},
-		{"bge-reranker-v2-m3", "baai", "BAAI", "BGE"},
 		{"some-random-local-model", "other", "Other", ""},
 	}
 	for _, tc := range cases {

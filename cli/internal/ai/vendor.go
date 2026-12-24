@@ -9,10 +9,10 @@ import (
 // VendorInfo carries the derived vendor identity for a model. The GUI
 // uses this to group the catalog under disclosure headers.
 //
-// Vendor is a stable machine key ("google", "baai", ...) suitable for
+// Vendor is a stable machine key ("google", ...) suitable for
 // filtering and bulk toggle. Display is the human label the UI shows
-// ("Google", "BAAI"). Family names the model series inside a vendor
-// ("Gemini 4", "Gemma", "BGE").
+// ("Google"). Family names the model series inside a vendor
+// ("Gemini 4", "Gemma").
 type VendorInfo struct {
 	Vendor  string
 	Display string
@@ -46,11 +46,8 @@ func vendorForGemini(lower string) VendorInfo {
 }
 
 func vendorForLlamaLocal(lower string) VendorInfo {
-	switch {
-	case strings.HasPrefix(lower, "embeddinggemma"), strings.HasPrefix(lower, "gemma"):
+	if strings.HasPrefix(lower, "embeddinggemma") || strings.HasPrefix(lower, "gemma") {
 		return VendorInfo{Vendor: "google", Display: "Google", Family: "Gemma"}
-	case strings.HasPrefix(lower, "bge-"):
-		return VendorInfo{Vendor: "baai", Display: "BAAI", Family: "BGE"}
 	}
 	return VendorInfo{Vendor: "other", Display: "Other"}
 }

@@ -46,7 +46,7 @@ func TestHybridSearch_VectorOnlyHitCarriesItsChunkText_BruteForce(t *testing.T) 
 		t.Fatal("a vector-only hit came back with no content")
 	}
 	if got.ChunkID == "" {
-		t.Error("a vector-only hit came back with no chunk id, so nothing can cite or rerank it")
+		t.Error("a vector-only hit came back with no chunk id, so nothing can cite it")
 	}
 	if got.HeadingPath == "" {
 		t.Error("a vector-only hit came back with no heading path")

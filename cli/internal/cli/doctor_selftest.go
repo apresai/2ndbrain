@@ -170,11 +170,6 @@ func isKeylessLocalProvider(p string) bool {
 	return p == "llama-local"
 }
 
-func selfTestModels(ctx context.Context, cfg ai.AIConfig, vaultRoot string) ([]DoctorCheck, string, string) {
-	checks, creds, credProvider, _, _ := selfTestModelsWithResults(ctx, cfg, vaultRoot)
-	return checks, creds, credProvider
-}
-
 func selfTestModelsWithResults(ctx context.Context, cfg ai.AIConfig, vaultRoot string) ([]DoctorCheck, string, string, *ai.TestProbeResult, *ai.TestProbeResult) {
 	embedProvider := cfg.EffectiveEmbeddingProvider()
 	genProvider := cfg.EffectiveGenerationProvider()

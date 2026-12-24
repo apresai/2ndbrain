@@ -30,9 +30,6 @@ func TestDefaultAIConfig(t *testing.T) {
 	if cfg.SimilarityThreshold != 0 {
 		t.Errorf("default SimilarityThreshold = %v, want 0", cfg.SimilarityThreshold)
 	}
-	if DefaultRerankModel != "bge-reranker-v2-m3" {
-		t.Errorf("DefaultRerankModel = %q, want bge-reranker-v2-m3", DefaultRerankModel)
-	}
 }
 
 func TestResolveSimilarityThreshold(t *testing.T) {

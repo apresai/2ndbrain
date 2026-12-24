@@ -155,7 +155,10 @@ func NewGeminiClient(ctx context.Context, cfg GeminiConfig) (*genai.Client, erro
 	}
 
 	// Smooth BYOK ergonomics: fallback to Gemini API (API key)
-	keyEnv := cfg.APIKeyEnv
+	keyEnv := strings.TrimSpace(cfg.APIKeyEnv)
+	if strings.EqualFold(keyEnv, "GOOGLE_API_KEY") {
+		return nil, fmt.Errorf("GOOGLE_API_KEY is prohibited by project policy; unset ai.gemini.api_key_env and use GEMINI_API_KEY or Vertex AI ADC")
+	}
 	if keyEnv == "" || geminiProbeMode() == "apikey" {
 		keyEnv = "GEMINI_API_KEY"
 	}
@@ -184,7 +187,10 @@ func CheckGeminiCredentials(ctx context.Context, cfg GeminiConfig) bool {
 		return err == nil && client != nil
 	}
 
-	keyEnv := cfg.APIKeyEnv
+	keyEnv := strings.TrimSpace(cfg.APIKeyEnv)
+	if strings.EqualFold(keyEnv, "GOOGLE_API_KEY") {
+		return false
+	}
 	if keyEnv == "" || geminiProbeMode() == "apikey" {
 		keyEnv = "GEMINI_API_KEY"
 	}
@@ -474,14 +480,6 @@ func (p *GeminiProvider) GenerateWithUsage(ctx context.Context, prompt string, o
 	return text, usage, nil
 }
 
-func isGeminiThinkingLevelModel(modelID string) bool {
-	return IsGeminiThinkingLevelModel(modelID)
-}
-
-func isGemini4Model(modelID string) bool {
-	return IsGemini4Model(modelID)
-}
-
 // buildGeminiGenerateConfig constructs GenerateContentConfig with Gemini 4
 // parameter rules: omits sampler params (Temperature) on thinking-level models,
 // floors MaxOutputTokens at gemini4MinOutputTokens on Gemini 4 so default-on
@@ -495,11 +493,11 @@ func buildGeminiGenerateConfig(modelID string, isVertexAI bool, appLabel string,
 			Parts: []*genai.Part{genai.NewPartFromText(opts.SystemPrompt)},
 		}
 	}
-	if opts.Temperature != nil && !isGeminiThinkingLevelModel(modelID) {
+	if opts.Temperature != nil && !IsGeminiThinkingLevelModel(modelID) {
 		config.Temperature = genai.Ptr[float32](float32(*opts.Temperature))
 	}
 	maxTokens := opts.MaxTokens
-	if isGemini4Model(modelID) && maxTokens < gemini4MinOutputTokens {
+	if IsGemini4Model(modelID) && maxTokens < gemini4MinOutputTokens {
 		maxTokens = gemini4MinOutputTokens
 	}
 	if maxTokens > 0 {

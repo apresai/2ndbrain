@@ -7,13 +7,13 @@ The canonical reference for 2nb's AI provider layer: **Google Gemini** (Develope
 2nb supports two AI providers:
 
 1. **`gemini` (default):** Google Gemini via the Developer API (`GEMINI_API_KEY`) or Vertex AI (`ai.gemini.project` with Google ADC). Default generation model is `gemini-4-hydrogen`; default embedding model is `gemini-embedding-2` (768 dims, 8K context, recommended similarity threshold `0.60`).
-2. **`llama-local` (opt-in, on-device):** Bundled arm64 Metal `llama.cpp` runtime running sha256-pinned GGUF weights locally (`embeddinggemma-2`, `gemma4-e2b`, `gemma4-e4b`, `bge-reranker-v2-m3`).
+2. **`llama-local` (opt-in, on-device):** Bundled arm64 Metal `llama.cpp` runtime running sha256-pinned GGUF weights locally (`embeddinggemma-2`, `gemma4-e2b`, `gemma4-e4b`).
 
 Defaults live in `DefaultAIConfig()` (`cli/internal/ai/config.go`).
 
 ### Removed Legacy Providers
 
-AWS Bedrock (classic and mantle planes), OpenRouter, and Ollama have been removed. If an existing vault's `config.yaml` still names `bedrock`, `openrouter`, or `ollama` (in `ai.provider` or any per-slot override `ai.embedding_provider`, `ai.generation_provider`, `ai.rerank.provider`), config validation returns an actionable migration error directing you to switch via `2nb ai setup` or `2nb config set ai.provider=gemini`. Unknown legacy YAML fields in older `config.yaml` files are ignored on load.
+AWS Bedrock (classic and mantle planes), OpenRouter, and Ollama have been removed. If an existing vault's `config.yaml` still names `bedrock`, `openrouter`, or `ollama` (in `ai.provider` or any per-slot override `ai.embedding_provider`, `ai.generation_provider`), config validation returns an actionable migration error directing you to switch via `2nb ai setup` or `2nb config set ai.provider=gemini`. Unknown legacy YAML fields in older `config.yaml` files are ignored on load.
 
 ## Google Gemini Setup (Native Default)
 
@@ -47,7 +47,7 @@ Catalog identity is a minimal `RouteKey{Provider, ID}` pair (`cli/internal/ai/ro
 
 ## Per-Slot Providers
 
-`ai.embedding_provider`, `ai.generation_provider`, and `ai.rerank.provider` let any slot override `ai.provider` independently (`AIConfig.Effective{Embedding,Generation,Rerank}Provider()`, `ActiveProviders()`). For example, you can run on-device `llama-local` (`embeddinggemma-2`) for embeddings paired with cloud `gemini` (`gemini-4-hydrogen`) for generation. Setting `ai.provider` clears per-slot overrides so all slots switch together.
+`ai.embedding_provider` and `ai.generation_provider` let any slot override `ai.provider` independently (`AIConfig.Effective{Embedding,Generation}Provider()`, `ActiveProviders()`). For example, you can run on-device `llama-local` (`embeddinggemma-2`) for embeddings paired with cloud `gemini` (`gemini-4-hydrogen`) for generation. Setting `ai.provider` clears per-slot overrides so all slots switch together.
 
 ## llama-local (Local Gemma, Fully Offline)
 
@@ -56,9 +56,8 @@ Catalog identity is a minimal `RouteKey{Provider, ID}` pair (`cli/internal/ai/ro
 - `embeddinggemma-2` (default embedder, Q8_0, ~310 MB, Gemma 4 encoder, Apache-2.0, `0.60` recommended similarity threshold; legacy `embeddinggemma-300m` ~334 MB with `0.35` threshold remains supported for previously indexed vaults)
 - `gemma4-e2b` (default local generator, Q4_K_M, ~3.11 GB)
 - `gemma4-e4b` (optional generator, Q4_K_M, ~4.98 GB)
-- `bge-reranker-v2-m3` (default rerank model, Q8_0, ~636 MB, Apache-2.0)
 
-Fetch weights via `2nb ai engine pull <id>`, the `2nb ai setup` llama-local branch, or Settings > AI & Models > `Local Gemma (On-Device)` in the macOS app. `EnsureModel` fails closed on an empty or mismatched sha256, and a 60s idle watchdog bounds a stalled transfer. Model pins and licenses (Apache-2.0 for `embeddinggemma-2` and `bge-reranker-v2-m3`; Gemma Terms of Use for `gemma4-*` and legacy `embeddinggemma-300m`) live in `cli/internal/llama/models.go`; attribution is in `THIRD_PARTY_NOTICES.md`.
+Fetch weights via `2nb ai engine pull <id>`, the `2nb ai setup` llama-local branch, or Settings > AI & Models > `Local Gemma (On-Device)` in the macOS app. `EnsureModel` fails closed on an empty or mismatched sha256, and a 60s idle watchdog bounds a stalled transfer. Model pins and licenses (Apache-2.0 for `embeddinggemma-2`; Gemma Terms of Use for `gemma4-*` and legacy `embeddinggemma-300m`) live in `cli/internal/llama/models.go`; attribution is in `THIRD_PARTY_NOTICES.md`.
 
 `LocateEngine` auto-discovers `llama-server` across `ai.llama.engine_path`, `TWONB_ENGINE_PATH`, executable-relative `llama/llama-server` / sibling, `$APP`/`~/Applications`/`/Applications` `SecondBrain.app/Contents/Resources/llama/`, `EngineCacheDir()`, and `PATH` as a CLI fallback. Providers start role servers invisibly on demand via `EnsureEndpointFor` (per-role `flock`, detached `2nb ai engine serve --idle-timeout 10m`, auto-stop after 10 minutes idle). `Settings > AI & Models` lets you choose `Local Gemma (On-Device)` or `Google Gemini (Cloud)` independently for **Generation** and **Embeddings**, exposes EmbeddingGemma Matryoshka dimensions (`256d`/`512d`/`768d`, plus `128d` via CLI) with automatic client-side L2 re-normalization and task instruction presets (`ai.task_preset`: `search`, `code`, `qa`, `none`), and triggers vault re-embedding without surfacing server/PID/port/launchd UI. Architecture details: [llama-local-engine.md](llama-local-engine.md) and [embedding-gemma-tuning.md](embedding-gemma-tuning.md).
 
@@ -74,7 +73,7 @@ type AvailabilityReporter interface {
 
 `Available()` is a thin wrapper over it. Callers use `ai.Availability(ctx, provider)`, which does the optional-interface assertion in one place and returns `(ready, code)`. Testing `Available()` and then re-asking for the reason can get a different answer than the first ask, and on a transient failure whose 2s TTL can lapse between calls, it would pay a fresh probe.
 
-Inside the CLI the resolved verdict travels as `providerReadiness` (`cli/internal/cli/readiness.go`) rather than being re-derived at each surface that reports it. `ai status` resolves the embedder, generator, and reranker once each, concurrently, and hands the embedder's verdict to both `derivePortability` and the per-provider `reason` field.
+Inside the CLI the resolved verdict travels as `providerReadiness` (`cli/internal/cli/readiness.go`) rather than being re-derived at each surface that reports it. `ai status` resolves the embedder and generator once each, concurrently, and hands the embedder's verdict to both `derivePortability` and the per-provider `reason` field.
 
 **One vocabulary, three renderers, sized to their surface.** All live in `cli/internal/ai/not_ready.go`. `NotReadyMessage(kind, provider, code)` produces the full sentence used by CLI paths (`ask`, `chat`, `polish`, `index --force-reembed`, `ai embed-probe`, `eval`, `eval answers`, `suggest-links`, `suggest-target`) and the MCP twins (`kb_ask`, `kb_polish`, `kb_suggest_links`). `NotReadySummary(code)` is the short clause behind `ai status`'s per-provider `reason` and `mcp doctor`'s detail. The `VectorCompat` degradation banner formats its own line and carries the code only, since it prints on every degraded query.
 
@@ -88,7 +87,6 @@ Catalog entries carry an `InvokeStrategy` naming the API dialect (`cli/internal/
 
 - `llama_chat`
 - `llama_embeddings`
-- `llama_rerank`
 
 Empty means "use provider default" (which covers `gemini` via the `google.golang.org/genai` SDK). Legacy Bedrock, OpenRouter, and Ollama strategies have been removed.
 
@@ -122,4 +120,4 @@ Static vendor vocabulary covers `gemini` and `llama-local` only. Curated entries
 
 - **Google Gemini generation**: `gemini-4-hydrogen` (default), `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`, and deprecated `gemini-4-argon` (auto-routes to Carbon).
 - **Google Gemini embeddings**: `gemini-embedding-2` (768 dims default, Matryoshka 768/1024/1536/3072), `gemini-embedding-001`.
-- **Local Gemma (`llama-local`)**: `embeddinggemma-2` (default local embedder, 768 dims default, Matryoshka 128/256/512/768, Apache-2.0), legacy `embeddinggemma-300m`, `gemma4-e2b` (default local generator), `gemma4-e4b`, and `bge-reranker-v2-m3` (default rerank model, Apache-2.0).
+- **Local Gemma (`llama-local`)**: `embeddinggemma-2` (default local embedder, 768 dims default, Matryoshka 128/256/512/768, Apache-2.0), legacy `embeddinggemma-300m`, `gemma4-e2b` (default local generator), and `gemma4-e4b`.

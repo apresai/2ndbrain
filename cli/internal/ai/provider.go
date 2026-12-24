@@ -74,23 +74,6 @@ type GenerationProvider interface {
 	ListModels(ctx context.Context) ([]ModelInfo, error)
 }
 
-// RerankHit is one reranked candidate: the index into the input document slice
-// and the model's relevance score, best-first.
-type RerankHit struct {
-	Index int
-	Score float64
-}
-
-// RerankProvider reorders a candidate document set by relevance to a query with
-// a cross-encoder. Unlike EmbeddingProvider it consumes raw text, not vectors,
-// so it is fully decoupled from the embedder. topN bounds how many hits come
-// back (0 = all).
-type RerankProvider interface {
-	Name() string
-	Rerank(ctx context.Context, query string, docs []string, topN int) ([]RerankHit, error)
-	Available(ctx context.Context) bool
-}
-
 // GenUsage is the token usage of one generation, as reported by the provider.
 type GenUsage struct {
 	InputTokens  int `json:"input_tokens"`
@@ -182,7 +165,7 @@ type ModelInfo struct {
 	ID       string `json:"id" yaml:"id"`
 	Name     string `json:"name" yaml:"name,omitempty"`
 	Provider string `json:"provider" yaml:"provider"`
-	Type     string `json:"type" yaml:"type"` // "embedding", "generation", or "rerank"
+	Type     string `json:"type" yaml:"type"` // "embedding" or "generation"
 	// UI identity fields are derived at catalog-list time from ID+Provider.
 	// They are JSON-only so user catalogs keep the canonical minimal schema.
 	Vendor         string `json:"vendor,omitempty" yaml:"-"`
@@ -215,16 +198,10 @@ type ModelInfo struct {
 	Recommended bool `json:"recommended,omitempty" yaml:"recommended,omitempty"`
 	// Active is true when this model is currently configured.
 	Active bool `json:"active,omitempty" yaml:"-"`
-	// Reachable indicates provider connectivity: nil=unchecked, true/false=probed.
-	Reachable *bool `json:"reachable,omitempty" yaml:"-"`
 	// CredsOK indicates credential availability: nil=N/A or unchecked.
 	CredsOK *bool `json:"credentials,omitempty" yaml:"-"`
 	// ConfigHint shows how to switch to this model.
 	ConfigHint string `json:"config_hint,omitempty" yaml:"config_hint,omitempty"`
-	// RateLimitRPS is the known rate limit in requests per second (0=unknown).
-	RateLimitRPS float64 `json:"rate_limit_rps,omitempty" yaml:"rate_limit_rps,omitempty"`
-	// RateLimitTPM is the known rate limit in tokens per minute (0=unknown).
-	RateLimitTPM int `json:"rate_limit_tpm,omitempty" yaml:"rate_limit_tpm,omitempty"`
 	// Notes contains caveats about the model.
 	Notes string `json:"notes,omitempty" yaml:"notes,omitempty"`
 	// PriceSource records which layer supplied the pricing: "builtin", "bundled",

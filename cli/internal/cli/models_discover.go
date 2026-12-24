@@ -352,7 +352,7 @@ func discoverAddModels(v *vault.Vault, scope ai.UserCatalogScope, pool, catalog 
 func discoverValidateModels(ctx context.Context, v *vault.Vault, scope ai.UserCatalogScope, candidates []ai.ModelInfo, humanMode bool) ([]*ai.TestProbeResult, error) {
 	candidates = skipUnprobeable(candidates)
 	if len(candidates) == 0 {
-		return nil, fmt.Errorf("nothing probeable among the added models (rerank and statically incompatible entries have no probe)")
+		return nil, fmt.Errorf("nothing probeable among the added models (statically incompatible entries have no probe)")
 	}
 
 	estimates, totalUSD := ai.EstimateCosts(candidates, ai.ProbeTest)

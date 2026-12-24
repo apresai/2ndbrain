@@ -257,27 +257,21 @@ func KnownVendorSlugs(provider string, models []ModelInfo) map[string]bool {
 		}
 	}
 	switch provider {
-	case "gemini":
+	case "gemini", "llama-local":
 		known["google"] = true
-	case "llama-local":
-		known["google"] = true
-		known["baai"] = true
 	}
 	return known
 }
 
 // VendorPolicyActiveGuard returns the guard applyVendorPolicy (and the CLI's
-// effect preview) use to keep the active embedding/generation/rerank models
+// effect preview) use to keep the active embedding/generation models
 // out of a policy's blast radius: a policy states intent for the catalog, it
 // must never silently hide the models currently in use. It checks the config
 // directly (not just the Active mark) so discovered entries that happen to be
 // active are protected too.
 func VendorPolicyActiveGuard(cfg AIConfig) func(ModelInfo) bool {
 	return func(m ModelInfo) bool {
-		if m.Active || isActiveModel(m, cfg) {
-			return true
-		}
-		return m.Type == "rerank" && cfg.RerankEnabled() && m.ID == cfg.ResolveRerankModel()
+		return m.Active || isActiveModel(m, cfg)
 	}
 }
 

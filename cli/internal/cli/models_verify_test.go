@@ -160,9 +160,6 @@ func TestVerifyCandidates_DefaultSetRespectsFilters(t *testing.T) {
 		if !m.Recommended || m.Provider != "gemini" {
 			t.Errorf("candidate %s violates filters: %+v", m.ID, m)
 		}
-		if m.Type == "rerank" {
-			t.Errorf("rerank model %s must be skipped (no probe exists)", m.ID)
-		}
 	}
 }
 
@@ -360,7 +357,7 @@ func TestVerifyCandidates_DiscoverWidensBeyondRecommended(t *testing.T) {
 		t.Fatalf("--discover must not shrink candidate set (%d < %d)", len(discovered), len(curated))
 	}
 	for _, m := range discovered {
-		if m.Type == "rerank" || !m.Compatible {
+		if !m.Compatible {
 			t.Errorf("unprobeable candidate leaked in: %+v", m)
 		}
 	}

@@ -244,8 +244,6 @@ func buildArgs(spec RoleSpec, port int) []string {
 	switch spec.Role {
 	case RoleEmbed:
 		args = append(args, "--embeddings", "--pooling", "mean", "--ctx-size", "2048", "-b", "2048", "-ub", "2048")
-	case RoleRerank:
-		args = append(args, "--reranking", "--pooling", "rank")
 	}
 	if HostSupportsMetal() {
 		args = append(args, "-ngl", "999") // offload all layers to the GPU
@@ -303,8 +301,6 @@ func ResolveModelPath(role Role, modelID string) (string, error) {
 			modelID = DefaultEmbedModelID
 		case RoleGen:
 			modelID = "gemma4-e2b"
-		case RoleRerank:
-			modelID = "bge-reranker-v2-m3"
 		}
 	}
 	if filepath.IsAbs(modelID) || strings.HasSuffix(modelID, ".gguf") {
@@ -445,8 +441,6 @@ func EnsureEndpointFor(ctx context.Context, role Role, modelID string) (string, 
 				modelFlag = "--embed-model"
 			case RoleGen:
 				modelFlag = "--gen-model"
-			case RoleRerank:
-				modelFlag = "--rerank-model"
 			}
 			args := []string{"ai", "engine", "serve", modelFlag, modelPath, "--idle-timeout", "10m"}
 			if enginePath != "" {

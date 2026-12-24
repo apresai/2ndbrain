@@ -1971,9 +1971,9 @@ class BrainSettingTab extends PluginSettingTab {
 
 // ── Setup Wizard ─────────────────────────────────────────────────────────────
 
-// SetupWizardModal walks a new user through: install the CLI → connect AI
-// (AWS Bedrock by default) → index the vault. It re-renders after each step so
-// completing one reveals the next.
+// SetupWizardModal walks a new user through: install the CLI -> connect AI
+// (Google Gemini by default, or Local Gemma offline) -> index the vault. It
+// re-renders after each step so completing one reveals the next.
 class SetupWizardModal extends Modal {
 	private plugin: BrainPlugin;
 
@@ -2023,14 +2023,15 @@ class SetupWizardModal extends Modal {
 			return; // gate the remaining steps until a CLI is available
 		}
 
-		// Step 2 — AI provider.
+		// Step 2: AI provider.
 		const status = await this.plugin.aiStatus();
 		const aiReady = !!status?.embed_available;
 		const s2 = contentEl.createDiv({ cls: 'brain-wizard-step' });
-		s2.createEl('h3', { text: aiReady ? '✓ 2. AI ready (Bedrock)' : '2. Connect AI (AWS Bedrock)' });
+		const activeProvider = status?.provider === 'llama-local' ? 'Local Gemma' : 'Google Gemini';
+		s2.createEl('h3', { text: aiReady ? `✓ 2. AI ready (${activeProvider})` : '2. Connect AI (Google Gemini)' });
 		if (!aiReady) {
 			s2.createEl('p', {
-				text: '2ndbrain uses AWS Bedrock by default (Claude Haiku 4.5 + Nova embeddings). In a terminal run `2nb ai setup`, or make sure your AWS credentials are available (AWS_PROFILE or ~/.aws/credentials) and enable model access in the AWS console (Bedrock → Model access). Keyword search works without AI.',
+				text: '2ndbrain uses Google Gemini by default (gemini-4-hydrogen + gemini-embedding-2), or Local Gemma offline. In a terminal run `2nb ai setup`, set GEMINI_API_KEY (or run `2nb config set-key gemini`), or configure Vertex AI with `2nb config set ai.gemini.project <your-gcp-project-id>`. Keyword search works without AI.',
 			});
 			const v = s2.createEl('button', { text: 'Verify again' });
 			v.addEventListener('click', () => void this.render());

@@ -47,7 +47,7 @@ models discovered in the future, which arrive pre-disabled when their vendor
 is not in the list.
 
 Precedence: explicit per-model Enabled (models enable/disable) > policy >
-tier default. The active embedding/generation/rerank models are never
+tier default. The active embedding/generation models are never
 policy-disabled; they stay enabled with a warning instead.
 
 Policies live in models-policy.yaml (vault .2ndbrain/ or ~/.config/2nb/); a
@@ -69,7 +69,7 @@ shadow the new policy (--keep-model-overrides opts out; overrides in the
 other scope are reported, never touched). --dry-run computes the per-vendor
 effect without writing anything.`,
 	Example: `  2nb models policy set --provider gemini --enable-only google
-  2nb models policy set --provider llama-local --enable-only google,baai --scope global
+  2nb models policy set --provider llama-local --enable-only google --scope global
   2nb models policy set --provider gemini --enable-only google --dry-run --json`,
 	Args: cobra.NoArgs,
 	RunE: runModelsPolicySet,
@@ -91,7 +91,7 @@ var modelsPolicyClearCmd = &cobra.Command{
 
 func init() {
 	modelsPolicySetCmd.Flags().StringVar(&policySetProvider, "provider", "", "Provider the policy applies to: gemini, llama-local (required)")
-	modelsPolicySetCmd.Flags().StringVar(&policySetEnableOnly, "enable-only", "", "Comma-separated vendor slugs to keep enabled (e.g. anthropic,deepseek) (required)")
+	modelsPolicySetCmd.Flags().StringVar(&policySetEnableOnly, "enable-only", "", "Comma-separated vendor slugs to keep enabled (e.g. google) (required)")
 	modelsPolicySetCmd.Flags().StringVar(&policySetScope, "scope", "vault", "Scope: vault (.2ndbrain/models-policy.yaml) or global (~/.config/2nb/models-policy.yaml)")
 	modelsPolicySetCmd.Flags().BoolVar(&policySetDryRun, "dry-run", false, "Compute the effect without writing anything")
 	modelsPolicySetCmd.Flags().BoolVar(&policySetKeepOverrides, "keep-model-overrides", false, "Keep same-scope per-model enable/disable overrides (default clears them so they cannot shadow the policy)")
@@ -166,7 +166,7 @@ func runModelsPolicySet(cmd *cobra.Command, args []string) error {
 	}
 	vendors := ai.NormalizeVendorSlugs(strings.Split(policySetEnableOnly, ","))
 	if len(vendors) == 0 {
-		return exitWithError(ExitValidation, "--enable-only requires at least one vendor slug (e.g. --enable-only anthropic,deepseek)")
+		return exitWithError(ExitValidation, "--enable-only requires at least one vendor slug (e.g. --enable-only google)")
 	}
 
 	vaultRoot, cfg, err := resolvePolicyVault(scope)

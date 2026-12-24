@@ -234,7 +234,7 @@ func TestSettableConfigKeys_includesThreshold(t *testing.T) {
 // provider key needs a real provider name to pass validation).
 func dummyConfigValue(key string) string {
 	switch key {
-	case "ai.provider", "ai.embedding_provider", "ai.generation_provider", "ai.rerank.provider":
+	case "ai.provider", "ai.embedding_provider", "ai.generation_provider":
 		return "gemini"
 	case "ai.dimensions":
 		return "768"
@@ -250,18 +250,8 @@ func dummyConfigValue(key string) string {
 		return "8"
 	case "ai.reasoning_effort":
 		return "medium"
-	case "ai.rerank.enabled", "ai.gemini.use_vertex_ai":
+	case "ai.gemini.use_vertex_ai":
 		return "true"
-	case "ai.rerank.candidate_docs":
-		return "40"
-	case "ai.generation_plane":
-		return "mantle"
-	case "ai.embedding_plane", "ai.rerank.plane":
-		// Not "mantle": that plane is generation-only in 2nb, and these
-		// slots reject it by design.
-		return "classic"
-	case "ai.generation_region", "ai.embedding_region", "ai.rerank.region":
-		return "us-west-2"
 	}
 	if strings.HasSuffix(key, ".disabled") {
 		return "true"

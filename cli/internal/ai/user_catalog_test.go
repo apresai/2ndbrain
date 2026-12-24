@@ -653,8 +653,8 @@ func TestSaveUserCatalogEntry_PassAfterFailClearsCode(t *testing.T) {
 
 func TestKnownInvokeStrategies_AllAccounted(t *testing.T) {
 	got := KnownInvokeStrategies()
-	if len(got) != 3 {
-		t.Errorf("KnownInvokeStrategies returned %d entries; want 3", len(got))
+	if len(got) != 2 {
+		t.Errorf("KnownInvokeStrategies returned %d entries; want 2", len(got))
 	}
 	for _, s := range got {
 		if !IsKnownInvokeStrategy(s) {

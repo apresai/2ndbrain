@@ -219,7 +219,6 @@ func preservationOfNormalIdentifiers() {
         ("embeddinggemma-2", "embeddinggemma-2"),
         ("embeddinggemma-300m", "embeddinggemma-300m"),
         ("gemma4-e2b", "gemma4-e2b"),
-        ("bge-reranker-v2-m3", "bge-reranker-v2-m3"),
         ("engine.start", "engine.start"),
         ("config set ai.dimensions 256", "256"),
         ("runner --keyword \"machine learning\"", "machine learning"),

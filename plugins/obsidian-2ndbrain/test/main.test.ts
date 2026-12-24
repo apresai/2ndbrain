@@ -555,8 +555,8 @@ describe('parsePolishResponse', () => {
 			path: 'note.md',
 			original: 'teh original body',
 			polished: 'The original body.',
-			provider: 'bedrock',
-			model: 'haiku',
+			provider: 'gemini',
+			model: 'gemini-4-hydrogen',
 			links_added: ['Auth Flow'],
 			links_repaired: [{ raw: 'auth flow', new_target: 'Auth Flow' }],
 			links_skipped: [{ raw: 'Nonexistent', reason: 'no_match' }],
@@ -567,8 +567,8 @@ describe('parsePolishResponse', () => {
 		expect(r.path).toBe('note.md');
 		expect(r.original).toBe('teh original body');
 		expect(r.polished).toBe('The original body.');
-		expect(r.provider).toBe('bedrock');
-		expect(r.model).toBe('haiku');
+		expect(r.provider).toBe('gemini');
+		expect(r.model).toBe('gemini-4-hydrogen');
 		expect(r.links_added).toEqual(['Auth Flow']);
 		expect(r.links_repaired).toEqual([{ raw: 'auth flow', new_target: 'Auth Flow' }]);
 		expect(r.links_skipped).toEqual([{ raw: 'Nonexistent', reason: 'no_match' }]);
