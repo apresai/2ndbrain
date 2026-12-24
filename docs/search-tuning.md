@@ -1,8 +1,8 @@
 # Search Tuning Reference
 
 The canonical reference for 2nb's retrieval tuning surface: the similarity threshold, hybrid
-(RRF) weighting, the optional rerank stage, embedding concurrency, and the RAG context builder.
-The threshold, weighting, and rerank stages apply identically to `2nb search`, `2nb ask`, and the
+(RRF) weighting, embedding concurrency, and the RAG context builder.
+The threshold and weighting stages apply identically to `2nb search`, `2nb ask`, and the
 MCP `kb_search`/`kb_ask` tools because all of them run through the shared `internal/retrieve`
 pipeline; the embedding-concurrency and RAG-context sections cover the indexing and
 answer-generation sides of the same loop.
@@ -104,47 +104,11 @@ that backs `search`/`ask`/MCP. Raise `ai.vector_weight` to favor the semantic ch
 the asymmetric query purpose has sharpened it); raise `ai.bm25_weight` for exact-term-heavy
 vaults. `config set` rejects a negative weight; `0` resolves to the `1.0` default.
 
-**Cross-lingual (Nova's 200-language shared space):** `internal/eval/crosslingual_test.go`
+**Cross-lingual retrieval:** `internal/eval/crosslingual_test.go`
 (credential-gated) asserts that the same concept across six languages, including Japanese and
 Chinese, embeds closer to the English anchor than an unrelated concept does. It is a
-*directional* guard: the absolute cosine is vendor-controlled, so the test deliberately avoids a
-brittle hard floor. One measured run: cross-lingual cosine roughly 0.84 to 0.87 vs an
-unrelated-concept baseline of roughly 0.66. So semantic search and `ask` retrieve across
-languages without translation.
-
-## Reranking (optional, default-OFF)
-
-An optional cross-encoder rerank stage reorders the hybrid candidate pool by relevance before
-the caller's limit trims it. It lives in the shared `internal/retrieve` pipeline (so
-`search`/`ask`/MCP all get it), reads raw chunk TEXT (decoupled from the embedder), and degrades
-to the RRF order on any failure.
-
-Provider:
-
-- A **local** reranker via the bundled llama.cpp engine (`llama-local`: `bge-reranker-v2-m3`
-  over `llama-server`'s `/v1/rerank`, `ai.LlamaReranker`). The native engine is the route here
-  because ONNX needs CGO in the pure-Go build.
-
-`bge-reranker-v2-m3` is in `BuiltinCatalog` as `type: "rerank"`, so `2nb models list` and the macOS
-AI Hub (a Reranking catalog group plus an Active rerank slot with an on/off toggle) list and
-select it. Config: `ai.rerank.enabled` (default **false**), `ai.rerank.model` (default
-`bge-reranker-v2-m3`), `ai.rerank.candidate_docs` (over-fetch pool, default 50).
-`ai status` (and its `--json` `rerank_enabled`/`rerank_model`/`rerank_available`) shows the
-slot; `retrieve.New` resolves the reranker from the registry only when enabled, so off means
-zero rerank calls.
-
-> [!IMPORTANT]
-> **Measured to NOT help; kept off by default; do not enable on a small vault.** On a real
-> ~160-doc vault, reranking *hurt* every metric tested (`internal/eval/rerank_test.go`,
-> credential-gated): retrieval **R@1 −0.15** (chunk input) / **−0.20** (full-note input), and
-> end-to-end LLM-jury **answer quality −0.125 composite** (grounding −0.21). This is the
-> textbook "retrieval is already saturated (R@10≈1.0), so a cross-encoder only reshuffles
-> already-good results and adds latency/cost" outcome, the same reason measuring killed
-> `TEXT_RETRIEVAL`. The stage ships for much larger or noisier vaults where retrieval isn't
-> solved, but it is **off by default and not recommended at this scale**. Re-measure before
-> enabling:
-> `env 2NB_EVAL_VAULT=<vault> go test ./internal/eval/ -run 'RerankRetrievalAB|RerankAnswerAB|RerankFullNoteRetrievalAB' -v -count=1`
-> (retrieval chunk-input, answer-quality jury, and retrieval full-note-input respectively).
+*directional* guard: the absolute cosine is model-controlled, so the test deliberately avoids a
+brittle hard floor. Semantic search and `ask` retrieve across languages without translation.
 
 ## Embedding Concurrency
 
@@ -184,9 +148,7 @@ Both the CLI `index`/`--force-reembed` path and the MCP `kb_index` tool share th
 worker pool was extracted into `vault.EmbedDocuments`), so an agent-driven reindex gets the same
 speedup and honors `ai.embed_concurrency`; the pass also cooperatively honors context
 cancellation, so an MCP client that disconnects mid-index gets the partial result (`Cancelled`)
-rather than a hang. Nova's `InvokeModel` takes one text per call (no in-request batch), so
-concurrency, not batching, is the sync speedup; async S3 batch inference is reserved for ~50k+
-docs (backlog).
+rather than a hang.
 
 ## RAG Context (parent-document)
 
@@ -206,7 +168,7 @@ windows precisely. Notes are read via `document.ParseFile` plus `IndexableBody()
 `.canvas`/`.base` feed their synthetic markdown view (not raw JSON/YAML) and Obsidian
 `%%comments%%` never leak to the model.
 
-Budget defaults (runes ≈ chars; tokens ≈ runes/4, generous within Haiku's 200k window): total
+Budget defaults (runes ≈ chars; tokens ≈ runes/4, well within Gemini 4's 1M context window): total
 `60000`, per-note `20000`. Configure via `ai.rag_context_budget`/`ai.rag_note_budget`
 (`config set` rejects negative or >400000; `0` resolves to the default). All RAG-budget defaults
 live in `internal/ai` (single source).

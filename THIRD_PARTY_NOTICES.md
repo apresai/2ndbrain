@@ -29,12 +29,6 @@ by the **Gemma Terms of Use** (https://ai.google.dev/gemma/terms) and the Gemma
 Prohibited Use Policy (https://ai.google.dev/gemma/prohibited_use_policy). These
 GGUF artifacts are third-party quantizations of the corresponding base models.
 
-### BGE Reranker v2 m3 (© BAAI)
-
-- **bge-reranker-v2-m3 (Q8_0 GGUF)** — reranking.
-  - Distribution: `https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF`.
-  - License: Apache-2.0.
-
 ## llama.cpp
 
 The bundled local inference engine is [llama.cpp](https://github.com/ggml-org/llama.cpp)

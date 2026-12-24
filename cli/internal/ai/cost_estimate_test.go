@@ -129,17 +129,6 @@ func TestDefaultProbeSpec_UnknownKindIsZero(t *testing.T) {
 	}
 }
 
-// TestProbeAppliesToModel_Rerank: a rerank model has no dedicated probe, so it
-// is excluded from every probe's cost preview (not treated as generation).
-func TestProbeAppliesToModel_Rerank(t *testing.T) {
-	rr := ModelInfo{ID: "cohere.rerank-v3-5:0", Type: "rerank"}
-	for _, p := range []ProbeKind{ProbeBenchGen, ProbeBenchEmbed, ProbeBenchRAG, ProbeTest} {
-		if probeAppliesToModel(rr, DefaultProbeSpec(p)) {
-			t.Errorf("rerank model should not apply to probe %q", p)
-		}
-	}
-}
-
 // TestGenerationBudgetsPinned holds the project rule offline: a generation
 // budget bounds runaway cost and must never fail a working model. Classic
 // always-reasoning models (grok-4.6) bill ~180 reasoning tokens before any

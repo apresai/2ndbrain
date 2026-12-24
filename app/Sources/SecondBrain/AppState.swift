@@ -1693,11 +1693,6 @@ final class AppState {
         }
     }
 
-    func askAI(question: String) async throws -> AIAskResult {
-        let response = try await askVault(question: question)
-        return AIAskResult(answer: response.answer, sources: response.sources)
-    }
-
     // MARK: - Gemini Vault Capabilities (Ask, Search, Polish, Obsidian Deep Links)
 
     nonisolated static func askArgs(question: String, hasHistory: Bool) -> [String] {
@@ -3429,23 +3424,6 @@ final class AppState {
         guard let vault else { throw CLIError.noVault }
         if isIndexing { throw CLIError.indexRebuildInProgress }
 
-        // Rerank is a separate slot (ai.rerank.*) resolved from the active
-        // provider. Set its model + enable it without touching ai.provider or
-        // the embed/gen model, which would disrupt those slots.
-        if type == "rerank" {
-            _ = try await trackAsyncAction(
-                category: .settings,
-                action: "settings.set_active_model",
-                startSummary: "Set active rerank model to \(modelID) (\(provider))",
-                metadata: ["type": type, "model": modelID, "provider": provider]
-            ) {
-                log.info("AI Hub action: set ai.rerank.model=\(modelID, privacy: .public) and enable rerank")
-                _ = try await runCLI(["config", "set", "ai.rerank.model", modelID], cwd: vault.rootURL)
-                _ = try await runCLI(["config", "set", "ai.rerank.enabled", "true"], cwd: vault.rootURL)
-            }
-            return
-        }
-
         switch type {
         case "embedding":
             let dims: Int? = ((provider == "gemini" || provider == "google") && (modelID == "gemini-embedding-2" || modelID == "gemini-embedding-001")) ? 768 : nil
@@ -4474,18 +4452,6 @@ struct AIStatusInfo: Codable {
     // binaries before 0.3.0 don't emit this field.
     let providers: [ProviderStatusInfo]?
 
-    // Rerank slot: an optional cross-encoder stage that ships default OFF.
-    // Optional because binaries before the rerank-status fields don't emit them.
-    let rerankEnabled: Bool?
-    let rerankModel: String?
-    let rerankAvailable: Bool?
-
-    // Per-account model-verification summary for the active provider
-    // (`model_access` in `2nb ai status --json`, from persisted `models verify`
-    // / `models test --save` results). Nil when nothing was ever validated, or
-    // on a CLI predating the summary.
-    let modelAccess: ModelAccessSummary?
-
     /// Denominator for embedding-coverage displays: the embeddable doc count
     /// when the CLI reports it, else the raw document count (older CLI).
     var embeddableDenominator: Int { vaultEmbeddableDocs ?? documentCount }
@@ -4529,30 +4495,6 @@ struct AIStatusInfo: Codable {
         case portabilityStatus = "portability_status"
         case portabilityAction = "portability_action"
         case providers
-        case rerankEnabled = "rerank_enabled"
-        case rerankModel = "rerank_model"
-        case rerankAvailable = "rerank_available"
-        case modelAccess = "model_access"
-    }
-}
-
-/// Aggregated per-account model-verification state for the active provider,
-/// mirroring the Go `cli.ModelAccessSummary` from `2nb ai status --json`
-/// (`model_access`). `verified` counts models that passed a probe; `accessDenied`
-/// counts the AWS staged-rollout gate (a runtime 403 on a listed model);
-/// `otherFailures` counts every other classified failure. The parent field is
-/// nil when nothing was ever validated.
-struct ModelAccessSummary: Codable, Equatable {
-    let verified: Int
-    let accessDenied: Int
-    let otherFailures: Int
-    let lastVerifiedAt: String?
-
-    enum CodingKeys: String, CodingKey {
-        case verified
-        case accessDenied = "access_denied"
-        case otherFailures = "other_failures"
-        case lastVerifiedAt = "last_verified_at"
     }
 }
 
@@ -4564,7 +4506,6 @@ struct ProviderStatusInfo: Codable, Identifiable {
     let reachable: Bool
     let reason: String?
     let detail: String?
-    let tokenSource: String?
 
     enum CodingKeys: String, CodingKey {
         case name
@@ -4573,7 +4514,6 @@ struct ProviderStatusInfo: Codable, Identifiable {
         case reachable
         case reason
         case detail
-        case tokenSource = "token_source"
     }
 }
 
@@ -4644,11 +4584,6 @@ struct GlobalInstructionsInfo: Codable, Identifiable {
         case modified
         case installedVersion = "installed_version"
     }
-}
-
-struct AIAskResult: Codable {
-    let answer: String
-    let sources: [String]
 }
 
 struct AIChatTurn: Codable, Equatable {

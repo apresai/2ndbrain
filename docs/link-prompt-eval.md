@@ -14,7 +14,7 @@ env RUN_LINKFIX_EVAL=1 2NB_EVAL_VAULT=/path/to/vault \
 ```
 
 Knobs: `LINKFIX_EVAL_N` (positives per class, default 6), `LINKFIX_EVAL_SEED` (default 42),
-`LINKFIX_EVAL_JUDGE` (default `us.anthropic.claude-sonnet-4-6`).
+`LINKFIX_EVAL_JUDGE` (default `gemini-4-neon`).
 
 ## Why planted truth, not judge scores, is the primary metric
 

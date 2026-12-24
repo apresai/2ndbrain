@@ -13,34 +13,25 @@ import (
 // candidateGenerators are the answer-side models compared head to head. None of
 // them is a jury model (below), so no model grades its own answer.
 var candidateGenerators = []struct{ name, id string }{
-	{"haiku4.5", "us.anthropic.claude-haiku-4-5-20251001-v1:0"}, // current default
-	{"sonnet4.6", "global.anthropic.claude-sonnet-4-6"},
-	{"nova-pro", "amazon.nova-pro-v1:0"},
-	{"gemma3-27b", "google.gemma-3-27b-it"},
+	{"hydrogen", "gemini-4-hydrogen"},
+	{"helium", "gemini-helium"},
+	{"neon", "gemini-4-neon"},
 }
 
-// genJury is a FIXED panel disjoint from candidateGenerators, so a generator is
-// never its own judge. CAVEAT: opus4.6 is Anthropic, same family as two of the
-// candidates (haiku/sonnet), so a family-preference could inflate the
-// Anthropic-vs-{nova,gemma} gap; it affects haiku and sonnet symmetrically, so
-// the sonnet>haiku ordering is unaffected. Add a third non-Anthropic juror if
-// you need the cross-family gaps to be tighter.
+// genJury is a fixed judge panel disjoint from candidateGenerators.
 var genJury = []struct{ name, id string }{
-	{"opus4.6", "global.anthropic.claude-opus-4-6-v1"},
-	{"deepseek", "deepseek.v3.2"},
+	{"carbon", "gemini-4-carbon"},
 }
 
-// TestGenModelSweep_Bedrock holds retrieval at the current shipped config
-// (GENERIC_RETRIEVAL, 1:1, threshold 0.25 — the jury winner of the retrieval
-// sweep) and varies only the ANSWER generator, to isolate how much of answer
-// quality is set by the generator rather than the retrieval knobs. Gated:
+// TestGenModelSweep holds retrieval constant and varies only the answer
+// generator across Gemini 4 models. Gated:
 //
 //	env 2NB_EVAL_VAULT=/path EVAL_N=30 \
 //	  go test ./internal/eval/ -run GenModelSweep -v -count=1 -timeout 3600s
-func TestGenModelSweep_Bedrock(t *testing.T) {
+func TestGenModelSweep(t *testing.T) {
 	vpath := os.Getenv("2NB_EVAL_VAULT")
 	if vpath == "" {
-		t.Skip("set 2NB_EVAL_VAULT to a Nova-embedded vault to run the generation-model sweep")
+		t.Skip("set 2NB_EVAL_VAULT to a Gemini-embedded vault to run the generation-model sweep")
 	}
 	v, err := vault.Open(vpath)
 	if err != nil {

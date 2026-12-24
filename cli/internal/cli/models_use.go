@@ -24,7 +24,7 @@ var (
 var modelsUseCmd = &cobra.Command{
 	Use:   "use <model-id>",
 	Short: "Select and configure a builtin or discovered model in one command",
-	Long: `Switches the active embedding, generation, or rerank slot to <model-id>
+	Long: `Switches the active embedding or generation slot to <model-id>
 in one atomic config write. If <model-id> comes from live vendor discovery and
 is not yet in your user catalog, it is saved automatically with its routing
 hints. Pass --test to probe the model live before updating config.yaml.`,
@@ -38,7 +38,7 @@ hints. Pass --test to probe the model live before updating config.yaml.`,
 
 func init() {
 	modelsUseCmd.Flags().StringVar(&useProvider, "provider", "", "Provider: gemini, llama-local (auto-detected if omitted)")
-	modelsUseCmd.Flags().StringVar(&useModelType, "type", "", "Model type: embedding, generation, or rerank (auto-detected if omitted)")
+	modelsUseCmd.Flags().StringVar(&useModelType, "type", "", "Model type: embedding or generation (auto-detected if omitted)")
 	modelsUseCmd.Flags().StringVar(&useThinking, "thinking", "", "Reasoning effort for generation models: none, minimal, low, medium, high, xhigh")
 	modelsUseCmd.Flags().StringVar(&useThinking, "effort", "", "Alias for --thinking")
 	modelsUseCmd.Flags().IntVar(&useDimensions, "dimensions", 0, "Embedding output dimensions (embedding models only)")
@@ -78,8 +78,8 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 			return exitWithError(ExitValidation, fmt.Sprintf("invalid --thinking value %q (want one of: %s, or empty to reset)", useThinking, strings.Join(ai.ReasoningEfforts, ", ")))
 		}
 	}
-	if useModelType != "" && useModelType != "embedding" && useModelType != "generation" && useModelType != "rerank" {
-		return exitWithError(ExitValidation, fmt.Sprintf("invalid --type %q (want embedding, generation, or rerank)", useModelType))
+	if useModelType != "" && useModelType != "embedding" && useModelType != "generation" {
+		return exitWithError(ExitValidation, fmt.Sprintf("invalid --type %q (want embedding or generation)", useModelType))
 	}
 	if dimsChanged && useDimensions <= 0 {
 		return exitWithError(ExitValidation, "--dimensions must be a positive integer")
@@ -123,9 +123,6 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 		modelType = ai.InferModelType(candidate.ID)
 	}
 
-	if useTest && modelType == "rerank" {
-		return exitWithError(ExitValidation, "rerank models do not support --test yet; omit --test to enable")
-	}
 	if dimsChanged && modelType != "embedding" {
 		return exitWithError(ExitValidation, "--dimensions is only valid for embedding models")
 	}
@@ -248,11 +245,6 @@ func runModelsUse(cmd *cobra.Command, args []string) error {
 				notes = append(notes, fmt.Sprintf("run `2nb index --force-reembed` to update %d indexed document(s)", embCount))
 			}
 		}
-
-	case "rerank":
-		cfg.Rerank.Provider = provider
-		cfg.Rerank.Enabled = true
-		cfg.SetRerankModel(candidate.ID)
 	}
 
 	v.Config.AI = cfg

@@ -520,11 +520,11 @@ type preparedCase struct {
 
 func TestLinkFixEval(t *testing.T) {
 	if os.Getenv("RUN_LINKFIX_EVAL") != "1" {
-		t.Skip("set RUN_LINKFIX_EVAL=1 (and 2NB_EVAL_VAULT) to run the link-fix prompt eval; it calls paid Bedrock APIs")
+		t.Skip("set RUN_LINKFIX_EVAL=1 (and 2NB_EVAL_VAULT) to run the link-fix prompt eval; it calls paid Gemini APIs")
 	}
 	vpath := os.Getenv("2NB_EVAL_VAULT")
 	if vpath == "" {
-		t.Skip("set 2NB_EVAL_VAULT to a Nova-embedded vault")
+		t.Skip("set 2NB_EVAL_VAULT to a Gemini-embedded vault")
 	}
 	v, err := vault.Open(vpath)
 	if err != nil {
@@ -532,8 +532,8 @@ func TestLinkFixEval(t *testing.T) {
 	}
 	defer v.Close()
 	cfg := v.Config.AI
-	if cfg.Provider != "bedrock" {
-		t.Skipf("eval needs a bedrock vault, got provider %q", cfg.Provider)
+	if cfg.Provider != "gemini" {
+		t.Skipf("eval needs a gemini vault, got provider %q", cfg.Provider)
 	}
 	ctx := context.Background()
 	initAIProviders(v)
@@ -574,8 +574,8 @@ func TestLinkFixEval(t *testing.T) {
 	for _, c := range cases {
 		byClass[c.Class]++
 	}
-	t.Logf("corpus: %d cases %v; ~%d generation calls across %d variants (Haiku) + judge calls (Sonnet)",
-		len(cases), byClass, len(cases)*len(linkfixVariants), len(linkfixVariants))
+	t.Logf("corpus: %d cases %v; ~%d generation calls across %d variants (%s) + judge calls (%s)",
+		len(cases), byClass, len(cases)*len(linkfixVariants), len(linkfixVariants), cfg.GenerationModel, judgeModel)
 
 	// Gather the deterministic pool ONCE per case (one embed call each);
 	// variants share it, exactly as production would.

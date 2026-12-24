@@ -1,14 +1,13 @@
 // Package llama manages a bundled or downloaded llama.cpp `llama-server`
 // process as a CGO-free local inference engine behind the "llama-local"
 // provider. The Go binary never links llama.cpp: it starts llama-server as a
-// separate OS process and talks to it over localhost HTTP, exactly the way the
-// Ollama provider talks to the Ollama daemon. This keeps the shipped `2nb`
-// binary CGO_ENABLED=0 and cross-compilable from a single host.
+// separate OS process and talks to it over localhost HTTP. This keeps the
+// shipped `2nb` binary CGO_ENABLED=0 and cross-compilable from a single host.
 //
 // Three concerns live here:
-//   - locate.go  — resolve the engine binary + weights + cache/state dirs
-//   - models.go  — the pinned model manifest, download+verify, status
-//   - manager.go — the always-on supervisor + launchd integration
+//   - locate.go  : resolve the engine binary, weights, and cache/state dirs
+//   - models.go  : the pinned model manifest, download+verify, status
+//   - manager.go : the always-on supervisor and launchd integration
 package llama
 
 import (
@@ -32,19 +31,17 @@ var systemApplicationsDir = "/Applications"
 // executable is os.Executable, indirected so tests can control sibling resolution.
 var executable = os.Executable
 
-// Role names a llama-server process. llama-server's --embeddings and
-// --reranking flags are mutually exclusive, so embeddings, reranking, and
-// generation each require their own process.
+// Role names a llama-server process. Embeddings and generation run in separate
+// llama-server processes because --embeddings disables text generation.
 type Role string
 
 const (
-	RoleGen    Role = "gen"
-	RoleEmbed  Role = "embed"
-	RoleRerank Role = "rerank"
+	RoleGen   Role = "gen"
+	RoleEmbed Role = "embed"
 )
 
 // AllRoles is the canonical ordering used by status/serve loops.
-var AllRoles = []Role{RoleGen, RoleEmbed, RoleRerank}
+var AllRoles = []Role{RoleGen, RoleEmbed}
 
 // CacheRoot returns the machine-local store for downloaded engine binaries and
 // model weights: $XDG_CACHE_HOME/2nb, else os.UserCacheDir()/2nb (macOS:
@@ -226,14 +223,9 @@ func LocateCLI() string {
 	return ""
 }
 
-// EngineAvailable reports whether an engine binary can be found for the given
-// override. It does not check that it can actually run (that is a /health probe
-// against a running server).
-func EngineAvailable(override string) bool { return LocateEngine(override) != "" }
-
 // HostSupportsMetal reports whether the current host is Apple Silicon macOS,
 // the primary (Metal) target for the bundled engine. Intel Macs and other
-// platforms need a CPU-only engine build or should fall back to Ollama/Bedrock.
+// platforms need a CPU-only engine build or should use cloud Gemini.
 func HostSupportsMetal() bool {
 	return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64"
 }

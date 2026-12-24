@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/apresai/2ndbrain/internal/ai"
 )
 
 func decodePolicyResult(t *testing.T, body []byte) policyResult {
@@ -35,7 +37,7 @@ func TestModelsPolicy_UnknownVendorSlugListsKnown(t *testing.T) {
 	if !strings.Contains(msg, "nosuchvendor") || !strings.Contains(msg, "known vendors:") {
 		t.Errorf("error should name the bad slug and list known vendors, got: %s", msg)
 	}
-	if !strings.Contains(msg, "google") || !strings.Contains(msg, "baai") {
+	if !strings.Contains(msg, "google") {
 		t.Errorf("known-vendor list should include static vocabulary slugs, got: %s", msg)
 	}
 	if _, statErr := os.Stat(filepath.Join(root, ".2ndbrain", "models-policy.yaml")); !os.IsNotExist(statErr) {
@@ -69,7 +71,7 @@ func TestModelsPolicy_ShowReportsKnownVendors(t *testing.T) {
 	for _, v := range res.KnownVendors {
 		known[v] = true
 	}
-	for _, slug := range []string{"google", "baai"} {
+	for _, slug := range []string{"google"} {
 		if !known[slug] {
 			t.Errorf("known_vendors missing %q: %v", slug, res.KnownVendors)
 		}
@@ -83,7 +85,7 @@ func TestModelsPolicy_ShowReportsKnownVendors(t *testing.T) {
 
 	got, err = runCLIArgs(t, root,
 		"models", "policy", "set",
-		"--provider", "llama-local", "--enable-only", "google,baai",
+		"--provider", "llama-local", "--enable-only", "google",
 		"--scope", "vault", "--dry-run", "--json")
 	if err != nil {
 		t.Fatalf("policy set --dry-run: %v (out=%s)", err, truncate(got, 300))
@@ -127,8 +129,8 @@ func TestModelsPolicy_ShowFillsVocabularyGapsPerProvider(t *testing.T) {
 	if ll.Mode == "enable_only" || len(ll.Vendors) > 0 {
 		t.Errorf("llama-local gap row must not look configured: %+v", ll)
 	}
-	if len(ll.KnownVendors) < 2 {
-		t.Errorf("llama-local known_vendors should include google and baai, got %v", ll.KnownVendors)
+	if len(ll.KnownVendors) < 1 {
+		t.Errorf("llama-local known_vendors should include google, got %v", ll.KnownVendors)
 	}
 
 	got, err = runCLIArgs(t, root, "models", "policy", "show", "--provider", "llama-local", "--json")
@@ -139,7 +141,7 @@ func TestModelsPolicy_ShowFillsVocabularyGapsPerProvider(t *testing.T) {
 	if err := json.Unmarshal(got, &results); err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 || results[0].Provider != "llama-local" || len(results[0].KnownVendors) < 2 {
+	if len(results) != 1 || results[0].Provider != "llama-local" || len(results[0].KnownVendors) < 1 {
 		t.Fatalf("filtered gap row wrong: %+v", results)
 	}
 }
@@ -169,7 +171,7 @@ func TestModelsPolicy_ShowWithoutPolicyReportsKnownVendors(t *testing.T) {
 	for _, v := range res.KnownVendors {
 		known[v] = true
 	}
-	for _, slug := range []string{"google", "baai"} {
+	for _, slug := range []string{"google"} {
 		if !known[slug] {
 			t.Errorf("known_vendors missing %q: %v", slug, res.KnownVendors)
 		}
@@ -404,9 +406,14 @@ func TestModelsPolicy_BareDefaultsToShow(t *testing.T) {
 
 func TestModelsPolicy_VaultOverridesGlobalInShow(t *testing.T) {
 	_, root := newContractVault(t)
+	if err := ai.SaveUserCatalogEntry(ai.ScopeGlobal, "", ai.ModelInfo{
+		ID: "custom-local-model", Provider: "llama-local", Type: "generation", Tier: ai.TierUserVerified,
+	}); err != nil {
+		t.Fatalf("seed custom model: %v", err)
+	}
 
 	if _, err := runCLIArgs(t, root,
-		"models", "policy", "set", "--provider", "llama-local", "--enable-only", "baai", "--scope", "global"); err != nil {
+		"models", "policy", "set", "--provider", "llama-local", "--enable-only", "other", "--scope", "global"); err != nil {
 		t.Fatalf("set global: %v", err)
 	}
 	if _, err := runCLIArgs(t, root,
@@ -432,6 +439,11 @@ func TestModelsPolicy_VaultOverridesGlobalInShow(t *testing.T) {
 
 func TestModelsPolicy_ActiveModelGuardWarns(t *testing.T) {
 	_, root := newContractVault(t)
+	if err := ai.SaveUserCatalogEntry(ai.ScopeVault, root, ai.ModelInfo{
+		ID: "custom-local-model", Provider: "llama-local", Type: "generation", Tier: ai.TierUserVerified,
+	}); err != nil {
+		t.Fatalf("seed custom model: %v", err)
+	}
 	if _, err := runCLIArgs(t, root, "config", "set", "ai.provider", "llama-local"); err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +457,7 @@ func TestModelsPolicy_ActiveModelGuardWarns(t *testing.T) {
 	got, err := runCLIArgs(t, root,
 		"models", "policy", "set",
 		"--provider", "llama-local",
-		"--enable-only", "baai",
+		"--enable-only", "other",
 		"--scope", "vault",
 		"--json")
 	if err != nil {

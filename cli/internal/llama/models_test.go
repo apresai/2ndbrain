@@ -20,7 +20,7 @@ func TestManifestArtifactsWellFormed(t *testing.T) {
 			t.Errorf("%s: empty File", id)
 		}
 		switch art.Role {
-		case RoleGen, RoleEmbed, RoleRerank:
+		case RoleGen, RoleEmbed:
 		default:
 			t.Errorf("%s: invalid Role %q", id, art.Role)
 		}

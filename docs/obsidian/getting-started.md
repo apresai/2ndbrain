@@ -61,7 +61,7 @@ By default 2ndbrain uses **Google Gemini** (`gemini-4-hydrogen` for answers and 
 
 It checks your Gemini credentials (or lets you enable offline Local Gemma), tests the models, and saves verified results.
 
-**Want fully offline AI?** Choose **Local Gemma (`llama-local`)** in `2nb ai setup`: it uses the bundled arm64 Metal `llama.cpp` engine and downloads sha256-verified GGUF weights (`embeddinggemma-2`, `gemma4-e2b`, optional `bge-reranker-v2-m3`) into `~/Library/Caches/2nb/models/`.
+**Want fully offline AI?** Choose **Local Gemma (`llama-local`)** in `2nb ai setup`: it uses the bundled arm64 Metal `llama.cpp` engine and downloads sha256-verified GGUF weights (`embeddinggemma-2`, `gemma4-e2b`) into `~/Library/Caches/2nb/models/`.
 
 Then build embeddings and confirm:
 

@@ -171,7 +171,7 @@ $ 2nb search "authentication" --json
 
 **A third, louder case: a removed legacy provider.** When an existing vault's `config.yaml` still names a removed provider (`bedrock`, `openrouter`, or `ollama`), 2nb returns a migration validation error instructing the user to switch via `2nb ai setup` or `2nb config set ai.provider=gemini`.
 
-Agents should be taught to check `warnings[]` and `mode` before assuming hybrid search ran. Match on the stable prefix `"semantic search disabled:"` (the tail of the message includes provider/dim details that change). A second, structurally distinct class also lands in `warnings[]` when the optional rerank stage is enabled and its call fails: `"rerank disabled: <error>"` (search still returns, just in the un-reranked hybrid order). Match that stable prefix too if you care whether reranking ran.
+Agents should be taught to check `warnings[]` and `mode` before assuming hybrid search ran. Match on the stable prefix `"semantic search disabled:"` (the tail of the message includes provider/dim details that change).
 
 ## Test battery design (Phase B)
 

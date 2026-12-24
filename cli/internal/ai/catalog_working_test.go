@@ -156,8 +156,8 @@ func TestKnownVendorSlugs_StaticVocabularyWithoutCatalogRows(t *testing.T) {
 		t.Errorf("gemini known vendors missing google: %v", geminiKnown)
 	}
 	llamaKnown := KnownVendorSlugs("llama-local", nil)
-	if !llamaKnown["google"] || !llamaKnown["baai"] {
-		t.Errorf("llama-local known vendors missing google/baai: %v", llamaKnown)
+	if !llamaKnown["google"] || llamaKnown["baai"] {
+		t.Errorf("llama-local known vendors = %v, want google only", llamaKnown)
 	}
 	if other := KnownVendorSlugs("unknown", nil); len(other) != 0 {
 		t.Errorf("unknown provider known vendors should be empty, got %v", other)

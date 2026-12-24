@@ -155,9 +155,8 @@ func (e *Engine) HybridSearch(opts Options, queryEmbedding []float32, docIDs []s
 // Two shapes, because the two vector legs differ. The per-chunk vec0 KNN knows
 // which chunk matched, so its row is filled from that chunk. The brute-force
 // leg scores whole-document embeddings and knows no chunk, so its row takes the
-// document's FIRST chunk, the same row listByFilters joins; that also gives it
-// a ChunkID, which is what lets retrieve.candidateTexts backfill full text for
-// the reranker on this leg too.
+// document's FIRST chunk, the same row listByFilters joins, which also gives
+// it a ChunkID for downstream consumers.
 //
 // Both cut the body with SQL substr, which counts CHARACTERS on a TEXT column,
 // so the 200-unit snippet is rune-safe and byte-identical to the enumerated
@@ -411,8 +410,7 @@ func (e *Engine) listByFilters(opts Options) ([]Result, error) {
 	// and it used to fill the shared 10-column scan with `'' as chunk_id, ''
 	// as heading_path, substr(d.frontmatter, 1, 200) as content`. So an
 	// enumerated row's "content" was the note's frontmatter JSON, not its
-	// prose, and every consumer that pins a result by chunk (the reranker's
-	// text backfill among them) had nothing to pin.
+	// prose, and every consumer that pins a result by chunk had nothing to pin.
 	//
 	// `documents` carries no body column; the only body text in the index is
 	// chunks.content. Join the document's FIRST chunk: ordered by sort_order,

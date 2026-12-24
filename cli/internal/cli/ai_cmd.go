@@ -47,16 +47,11 @@ type AIStatus struct {
 	GenerationProvider string `json:"generation_provider,omitempty"`
 	EmbeddingModel     string `json:"embedding_model"`
 	GenModel           string `json:"generation_model"`
-	Dimensions         int    `json:"dimensions"`
+	Dimensions     int    `json:"dimensions"`
 	EmbedAvailable bool   `json:"embed_available"`
 	GenAvailable   bool   `json:"gen_available"`
-	// Rerank stage (optional cross-encoder that reorders hybrid candidates;
-	// default off). RerankAvailable reflects a provider reachability probe.
-	RerankEnabled   bool   `json:"rerank_enabled"`
-	RerankModel     string `json:"rerank_model,omitempty"`
-	RerankAvailable bool   `json:"rerank_available"`
-	EmbeddingCount  int    `json:"embedding_count"`
-	DocumentCount   int    `json:"document_count"`
+	EmbeddingCount int    `json:"embedding_count"`
+	DocumentCount  int    `json:"document_count"`
 
 	SimilarityThreshold       float64                    `json:"similarity_threshold"`
 	SimilarityThresholdSource ai.ResolvedThresholdSource `json:"similarity_threshold_source"`
@@ -147,8 +142,6 @@ type ProviderStatus struct {
 	Reachable     bool   `json:"reachable"`        // cheap probe succeeded
 	Reason        string `json:"reason,omitempty"` // human-readable "why not ready" when relevant
 	Detail        string `json:"detail,omitempty"` // project / endpoint metadata for UX
-	// TokenSource is optional credential source metadata.
-	TokenSource string `json:"token_source,omitempty"`
 }
 
 func runAIStatus(cmd *cobra.Command, args []string) error {
@@ -176,22 +169,13 @@ func runAIStatus(cmd *cobra.Command, args []string) error {
 		SimilarityThresholdSource: thresholdSource,
 	}
 
-	status.RerankEnabled = cfg.RerankEnabled()
-	if status.RerankEnabled {
-		status.RerankModel = cfg.ResolveRerankModel()
-	}
 	emb, embErr := ai.DefaultRegistry.Embedder(embedProvider)
 	gen, genErr := ai.DefaultRegistry.Generator(genProvider)
-	var rr ai.RerankProvider
-	var rrErr error
-	if status.RerankEnabled {
-		rr, rrErr = ai.DefaultRegistry.Reranker(cfg.EffectiveRerankProvider())
-	}
 
 	// Probe each role ONCE. The verdict is then carried to every place that
 	// reports it (see providerReadiness) rather than re-derived, which for a
 	// transient failure would miss the short cache TTL and probe again.
-	var embedReady, genReady, rerankReady providerReadiness
+	var embedReady, genReady providerReadiness
 	probes := []readinessProbe{}
 	if embErr == nil {
 		probes = append(probes, readinessProbe{emb, &embedReady})
@@ -199,14 +183,10 @@ func runAIStatus(cmd *cobra.Command, args []string) error {
 	if genErr == nil {
 		probes = append(probes, readinessProbe{gen, &genReady})
 	}
-	if status.RerankEnabled && rrErr == nil {
-		probes = append(probes, readinessProbe{rr, &rerankReady})
-	}
 	resolveReadinessAll(ctx, probes...)
 
 	status.EmbedAvailable = embedReady.ready
 	status.GenAvailable = genReady.ready
-	status.RerankAvailable = rerankReady.ready
 
 	// Count embeddings and documents
 	status.EmbeddingCount, _ = v.DB.EmbeddingCount()
@@ -280,11 +260,6 @@ func runAIStatus(cmd *cobra.Command, args []string) error {
 	fmt.Printf("Dimensions:       %d\n", status.Dimensions)
 	fmt.Printf("Embed ready:      %v\n", status.EmbedAvailable)
 	fmt.Printf("Generation ready: %v\n", status.GenAvailable)
-	if status.RerankEnabled {
-		fmt.Printf("Rerank:           on — %s (ready: %v)\n", status.RerankModel, status.RerankAvailable)
-	} else {
-		fmt.Printf("Rerank:           off\n")
-	}
 	fmt.Printf("Documents:        %d\n", status.DocumentCount)
 	// Denominator is embeddable docs (content-bearing); empty notes are hidden
 	// so coverage reads cleanly against what can actually be embedded.

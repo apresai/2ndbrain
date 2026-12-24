@@ -47,7 +47,7 @@ Probes cost fractions of a cent; a cost preview gates the run.`,
 
 func init() {
 	modelsVerifyCmd.Flags().StringVar(&verifyProvider, "provider", "", "Restrict to one provider: gemini, llama-local")
-	modelsVerifyCmd.Flags().StringVar(&verifyVendor, "vendor", "", "Restrict to one vendor (e.g. google, baai)")
+	modelsVerifyCmd.Flags().StringVar(&verifyVendor, "vendor", "", "Restrict to one vendor (e.g. google)")
 	modelsVerifyCmd.Flags().BoolVar(&verifyRecommended, "recommended", false, "Probe only the curated recommended models")
 	modelsVerifyCmd.Flags().BoolVar(&verifyAll, "all", false, "Probe every catalog model (verified + user catalog)")
 	modelsVerifyCmd.Flags().BoolVar(&verifyAllRoutes, "all-routes", false, "Deprecated no-op (kept for compatibility)")
@@ -87,11 +87,8 @@ type verifyEvent struct {
 	Total        int                 `json:"total"`
 	EstimatedUSD float64             `json:"estimated_usd,omitempty"`
 	Result       *ai.TestProbeResult `json:"result,omitempty"`
-	Summary      map[string]int      `json:"summary,omitempty"`
-	SavedScope   string              `json:"saved_scope,omitempty"`
-	// Regions is the included region set on the "start" event (additive;
-	// primary first). Absent on single-region runs from older configs.
-	Regions []string `json:"regions,omitempty"`
+	Summary    map[string]int `json:"summary,omitempty"`
+	SavedScope string         `json:"saved_scope,omitempty"`
 	// CutOff on the "done" event counts probes interrupted by
 	// --max-duration (reported, never persisted). Additive.
 	CutOff int `json:"cut_off,omitempty"`
@@ -312,25 +309,6 @@ func runModelsVerify(cmd *cobra.Command, args []string) error {
 // catalog entry: the policy pre-enables future discoveries, and those only
 // exist in merged.Unverified. Off by default so the CLI's candidate set is
 // unchanged for existing callers.
-// bestRoutePerModel collapses candidates to ONE route per model, unless
-// --all-routes asks for the full matrix.
-//
-// Verify iterates catalog ROWS, and a row is now a route, so a model served on
-// both planes or in three regions became three candidates and three BILLED
-// probes where one was wanted. On this machine's catalog that is a three-to
-// four-fold increase, enough to trip the default $0.50 cost cap on a workload
-// that previously completed.
-//
-// Probing the best route rather than all of them is safe in a way that
-// choosing an invoke route is not: PreferRoutes ranks the configured route
-// first, then the last known good, then the primary region, so the probe
-// lands on the endpoint the user actually depends on. A model whose best
-// route fails is exactly the case --all-routes exists for.
-func bestRoutePerModel(rows []ai.ModelInfo, cfg ai.AIConfig) []ai.ModelInfo {
-	_ = cfg
-	return rows
-}
-
 func verifyCandidates(ctx context.Context, cfg ai.AIConfig, vaultRoot string, args []string) ([]ai.ModelInfo, error) {
 	merged, err := ai.BuildModelList(ctx, ai.MergedListOptions{
 		Config:      cfg,
@@ -418,7 +396,7 @@ func verifyCandidates(ctx context.Context, cfg ai.AIConfig, vaultRoot string, ar
 		}
 		out = append(out, m)
 	}
-	return skipUnprobeable(bestRoutePerModel(out, cfg)), nil
+	return skipUnprobeable(out), nil
 }
 
 // verifyCandidatePool is the catalog verify filters over. Without discovery
@@ -437,12 +415,12 @@ func verifyCandidatePool(merged *ai.MergedModelList, discover bool) []ai.ModelIn
 	return pool
 }
 
-// skipUnprobeable drops rerank models (no probe exists) and entries the static
-// compatibility check already rejects; probing them would only add noise.
+// skipUnprobeable drops entries the static compatibility check already rejects;
+// probing them would only add noise.
 func skipUnprobeable(models []ai.ModelInfo) []ai.ModelInfo {
 	var out []ai.ModelInfo
 	for _, m := range models {
-		if m.Type == "rerank" || !m.Compatible {
+		if !m.Compatible {
 			continue
 		}
 		out = append(out, m)

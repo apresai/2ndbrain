@@ -26,22 +26,18 @@ var promptVariants = []PromptVariant{
 	{Name: "P4 concise+cite", Instruction: "Answer concisely based only on the provided documents. If the documents don't contain the answer, say so.", Cite: true},
 }
 
-// promptJury adds a non-Anthropic third juror (llama3-70b) to the opus4.6+deepseek
-// panel, so the panel isn't Anthropic-leaning while grading Haiku-generated answers.
 var promptJury = []struct{ name, id string }{
-	{"opus4.6", "global.anthropic.claude-opus-4-6-v1"},
-	{"deepseek", "deepseek.v3.2"},
-	{"llama3-70b", "meta.llama3-70b-instruct-v1:0"},
+	{"neon", "gemini-4-neon"},
+	{"carbon", "gemini-4-carbon"},
 }
 
-// TestPromptSweep_Bedrock A/B-tests RAG answer-PROMPT variants with retrieval held
-// at the measured-optimal config and the default Haiku generator, scoring each
-// end-to-end answer on correctness/completeness/grounding (multi-axis) + answer
-// length. Gated:
+// TestPromptSweep A/B-tests RAG answer-prompt variants with retrieval held
+// constant and the default Gemini generator, scoring each end-to-end answer on
+// correctness/completeness/grounding plus answer length. Gated:
 //
 //	env 2NB_EVAL_VAULT=/path EVAL_N=30 \
 //	  go test ./internal/eval/ -run PromptSweep -v -count=1 -timeout 3600s
-func TestPromptSweep_Bedrock(t *testing.T) {
+func TestPromptSweep(t *testing.T) {
 	v, cfg, emb, gen, ok := openEvalVault(t)
 	if !ok {
 		return
@@ -63,7 +59,7 @@ func TestPromptSweep_Bedrock(t *testing.T) {
 	if len(judges) == 0 {
 		t.Skip("no judge models reachable")
 	}
-	t.Logf("QA=%d  retrieval=current(GEN 1:1 t0.25)  generator=haiku4.5  judges=%v", len(qa), judgeNames(judges))
+	t.Logf("QA=%d  retrieval=current(1:1 t0.25)  generator=%s  judges=%v", len(qa), cfg.GenerationModel, judgeNames(judges))
 	t.Logf("=== PROMPT SWEEP (multi-axis answer quality; retrieval+generator held) ===")
 	t.Logf("%-22s  %-7s %-6s %-6s %-6s %-7s", "variant", "COMP", "corr", "compl", "grnd", "len")
 
@@ -136,13 +132,13 @@ func TestPromptSweep_Bedrock(t *testing.T) {
 }
 
 // openEvalVault is the shared gating boilerplate for the credential + vault gated
-// eval tests: opens 2NB_EVAL_VAULT, inits Bedrock, returns the embedder + default
+// eval tests: opens 2NB_EVAL_VAULT, inits Gemini, returns the embedder + default
 // generator. ok=false (with t.Skip already called) when prerequisites are absent.
 func openEvalVault(t *testing.T) (*vault.Vault, ai.AIConfig, ai.EmbeddingProvider, ai.GenerationProvider, bool) {
 	t.Helper()
 	vpath := os.Getenv("2NB_EVAL_VAULT")
 	if vpath == "" {
-		t.Skip("set 2NB_EVAL_VAULT to a Nova-embedded vault to run this eval")
+		t.Skip("set 2NB_EVAL_VAULT to a Gemini-embedded vault to run this eval")
 		return nil, ai.AIConfig{}, nil, nil, false
 	}
 	v, err := vault.Open(vpath)

@@ -280,33 +280,8 @@ probe_llama_local_capability() {
     jq -e '.ok == true' <<< "$out" >/dev/null 2>&1
 }
 
-probe_ollama_capability() {
-    local kind="$1"
-    local vault_dir="$2"
-    local status_json model out
-    status_json=$(env 2NB_TEST=1 "$CLI_BIN" ai status --vault "$vault_dir" --json --porcelain 2>/dev/null || true)
-    jq -e 'any(.providers[]?; .name == "ollama" and .reachable == true)' <<< "$status_json" >/dev/null 2>&1 || return 1
-    model=$(env 2NB_TEST=1 "$CLI_BIN" models list --provider ollama --vault "$vault_dir" --json --porcelain 2>/dev/null \
-        | python3 -c 'import json,sys
-try:
-    d=json.loads(sys.stdin.read())
-    rows=d if isinstance(d,list) else d.get("models",[])
-    for r in rows:
-        mid=r.get("id") or r.get("model_id") or ""
-        if mid:
-            print(mid)
-            sys.exit(0)
-except Exception:
-    pass
-sys.exit(1)' 2>/dev/null || true)
-    [ -n "$model" ] || return 1
-    out=$(env 2NB_TEST=1 "$CLI_BIN" models test "$model" --provider ollama --type "$kind" --vault "$vault_dir" --json --porcelain 2>/dev/null || true)
-    jq -e '.ok == true' <<< "$out" >/dev/null 2>&1 || return 1
-    echo "$model"
-}
-
 # require_live_generation <vault_dir>
-# Probes Gemini, then llama-local, then Ollama using real API calls.
+# Probes Gemini, then llama-local using real API calls.
 # Sets LIVE_GEN_PROVIDER and LIVE_GEN_MODEL and configures <vault_dir> if non-gemini is chosen.
 # Exits 77 (SKIP) if no live provider can serve generation.
 require_live_generation() {
@@ -331,19 +306,7 @@ require_live_generation() {
         return 0
     fi
 
-    local ollama_model
-    ollama_model=$(probe_ollama_capability "generation" "$vault_dir" || true)
-    if [ -n "$ollama_model" ]; then
-        LIVE_GEN_PROVIDER="ollama"
-        LIVE_GEN_MODEL="$ollama_model"
-        env 2NB_TEST=1 "$CLI_BIN" config set ai.generation_provider ollama --vault "$vault_dir" >/dev/null 2>&1 || \
-            env 2NB_TEST=1 "$CLI_BIN" config set ai.provider ollama --vault "$vault_dir" >/dev/null
-        env 2NB_TEST=1 "$CLI_BIN" config set ai.generation_model "$LIVE_GEN_MODEL" --vault "$vault_dir" >/dev/null
-        export LIVE_GEN_PROVIDER LIVE_GEN_MODEL
-        return 0
-    fi
-
-    echo "No live AI generation provider reachable (gemini, llama-local, ollama)" >&2
+    echo "No live AI generation provider reachable (gemini, llama-local)" >&2
     exit 77
 }
 
@@ -555,7 +518,7 @@ for r in rows:
     prov = (r.get("provider") or "").lower()
     is_cloud = int(r.get("is_cloud", 0))
     cost = float(r.get("cost_usd", 0.0))
-    if prov in ("llama-local", "ollama"):
+    if prov == "llama-local":
         assert is_cloud == 0, f"Expected is_cloud=0 for local provider {prov}, got {r}"
         assert cost == 0.0, f"Expected cost_usd=0 for local provider {prov}, got {r}"
     else:

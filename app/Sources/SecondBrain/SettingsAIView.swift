@@ -274,15 +274,6 @@ enum LocalGemmaCatalog {
             fileName: "gemma-4-e2b-it-Q4_K_M.gguf",
             sizeBytes: 3_106_736_256,
             sizeDisplay: "3.11 GB"
-        ),
-        LocalModel(
-            id: "bge-reranker-v2-m3",
-            role: "rerank",
-            title: "BGE Reranker v2 M3",
-            subtitle: "Cross-encoder neural reranking · 8K context · CPU/Metal",
-            fileName: "bge-reranker-v2-m3-Q8_0.gguf",
-            sizeBytes: 635_676_416,
-            sizeDisplay: "636 MB"
         )
     ]
 
@@ -291,7 +282,6 @@ enum LocalGemmaCatalog {
     static let defaultDimensions = 768
     static let defaultGenModel = "gemma4-e2b"
     static let defaultEmbedModel = "embeddinggemma-2"
-    static let defaultRerankModel = "bge-reranker-v2-m3"
 
     struct MatryoshkaDimension: Identifiable, Equatable {
         let id: Int
@@ -1404,7 +1394,7 @@ struct SettingsAIView: View {
                 .padding(.vertical, 4)
             } else {
                 HStack(spacing: 12) {
-                    Button((appState.localModelDownload?.failed ?? false) ? "Retry Download" : "Download Local Models (~4.0 GB)") {
+                    Button((appState.localModelDownload?.failed ?? false) ? "Retry Download" : "Download Local Models (~3.4 GB)") {
                         confirmAndDownload()
                     }
                     .disabled(appState.isIndexing || (appState.localModelDownload != nil && !appState.localModelDownload!.finished))
@@ -1423,7 +1413,7 @@ struct SettingsAIView: View {
                             .font(.caption)
                             .foregroundStyle(.orange)
                     } else {
-                        Label("Downloaded \(dl.completed.count) local model\(dl.completed.count == 1 ? "" : "s") (~4.0 GB cached).", systemImage: "checkmark.circle.fill")
+                        Label("Downloaded \(dl.completed.count) local model\(dl.completed.count == 1 ? "" : "s") (~3.4 GB cached).", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
                     }
@@ -1487,7 +1477,7 @@ struct SettingsAIView: View {
         if ProcessInfo.processInfo.environment["2NB_TEST"] != "1" {
             let alert = NSAlert()
             alert.messageText = "Download local models?"
-            alert.informativeText = "Downloads about 4.0 GB (EmbeddingGemma 2, Gemma 4 E2B, and BGE Reranker v2 M3) into ~/Library/Caches/2nb so you can run AI fully offline. This can take several minutes."
+            alert.informativeText = "Downloads about 3.4 GB (EmbeddingGemma 2 and Gemma 4 E2B) into ~/Library/Caches/2nb so you can run AI fully offline. This can take several minutes."
             alert.addButton(withTitle: "Download")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -1503,8 +1493,8 @@ struct SettingsAIView: View {
             let alert = NSAlert()
             alert.messageText = "Delete the local models?"
             alert.informativeText = active
-                ? "You are currently using local models. Deleting them frees about 4.0 GB but disables local AI until you switch that slot back to Gemini or re-download."
-                : "Frees about 4.0 GB from ~/Library/Caches/2nb/models. You can re-download any time."
+                ? "You are currently using local models. Deleting them frees about 3.4 GB but disables local AI until you switch that slot back to Gemini or re-download."
+                : "Frees about 3.4 GB from ~/Library/Caches/2nb/models. You can re-download any time."
             alert.addButton(withTitle: "Delete")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -1518,7 +1508,7 @@ struct SettingsAIView: View {
             testError = nil
             do {
                 _ = try await appState.deleteLocalModels(LocalGemmaCatalog.allModelIDs)
-                message = "Deleted local models. Freed ~4.0 GB."
+                message = "Deleted local models. Freed ~3.4 GB."
                 await reload()
             } catch {
                 message = error.localizedDescription

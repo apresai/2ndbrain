@@ -142,7 +142,7 @@ type Operation struct {
 type UsageLeg struct {
 	Provider     string
 	Model        string
-	Slot         string // "generation" | "embedding" | "rerank"
+	Slot         string // "generation" | "embedding"
 	Operation    string
 	IsCloud      bool
 	Calls        int

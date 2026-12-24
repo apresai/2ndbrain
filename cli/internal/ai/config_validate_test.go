@@ -52,6 +52,13 @@ func TestAIConfig_Validate(t *testing.T) {
 		t.Errorf("default config Validate() = %v, want no issues", issues)
 	}
 
+	// GOOGLE_API_KEY must be rejected even when configured via api_key_env.
+	badKeyEnv := DefaultAIConfig()
+	badKeyEnv.Gemini.APIKeyEnv = "GOOGLE_API_KEY"
+	if issues := badKeyEnv.Validate(""); len(issues) == 0 || !strings.Contains(strings.Join(issues, "\n"), "GOOGLE_API_KEY") {
+		t.Errorf("Validate() with GOOGLE_API_KEY api_key_env = %v, want GOOGLE_API_KEY error", issues)
+	}
+
 	// Orphaned slot: provider switched to llama-local while the embedding model
 	// still belongs to gemini.
 	cfg := DefaultAIConfig()
@@ -99,13 +106,6 @@ func TestAIConfig_Validate(t *testing.T) {
 		joined := strings.Join(legacyIssues, " ")
 		if !strings.Contains(joined, removed) || !strings.Contains(joined, "2nb ai setup") || !strings.Contains(joined, "2nb config set ai.provider=gemini") {
 			t.Errorf("Validate() for removed provider %q = %v, want migration guidance", removed, legacyIssues)
-		}
-
-		slotLegacy := DefaultAIConfig()
-		slotLegacy.Rerank.Provider = removed
-		slotIssues := slotLegacy.Validate("")
-		if !strings.Contains(strings.Join(slotIssues, " "), "ai.rerank.provider") {
-			t.Errorf("Validate() for removed rerank provider %q = %v, want issue naming ai.rerank.provider", removed, slotIssues)
 		}
 	}
 }

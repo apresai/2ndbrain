@@ -3,7 +3,7 @@ package ai
 import "sort"
 
 // SortModelsBest orders models for the opt-in `models list --sort best`
-// presentation: types stay grouped (embedding, then generation, then rerank),
+// presentation: types stay grouped (embedding, then generation),
 // and within a type the ranking prefers measured evidence over static trust:
 // benchmark quality (retrieval ground truth, embedding models only), then a
 // passing user test, then curation, then tier, then benchmark latency, then

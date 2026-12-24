@@ -78,8 +78,6 @@ func TestProbeModelInfo(ctx context.Context, cfg AIConfig, m ModelInfo, vaultRoo
 		if err == nil {
 			result.Detail = embedDetail
 		}
-	case "rerank":
-		err = fmt.Errorf("rerank models aren't testable via `2nb models test` yet")
 	default:
 		var snippet string
 		snippet, err = probeGeneration(ctx, cfg, provider, m.ID)
@@ -251,19 +249,15 @@ func InferProvider(modelID string) string {
 		return "gemini"
 	}
 	if strings.HasPrefix(modelID, "embeddinggemma-") ||
-		strings.HasPrefix(modelID, "gemma4-") ||
-		strings.HasPrefix(modelID, "bge-reranker-") {
+		strings.HasPrefix(modelID, "gemma4-") {
 		return "llama-local"
 	}
 	return ""
 }
 
-// InferModelType guesses embedding vs generation vs rerank from model ID.
+// InferModelType guesses embedding vs generation from model ID.
 func InferModelType(modelID string) string {
 	lower := strings.ToLower(modelID)
-	if strings.Contains(lower, "rerank") {
-		return "rerank"
-	}
 	if strings.Contains(lower, "embed") {
 		return "embedding"
 	}

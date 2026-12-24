@@ -13,26 +13,23 @@ import (
 	"github.com/apresai/2ndbrain/internal/vault"
 )
 
-// judgeModels are the jury: strong models from DIFFERENT families than the Haiku
-// answer generator, to avoid a single model's self-preference skewing the grade.
+// judgeModels are the Gemini jury models used to grade end-to-end answers.
 var judgeModels = []struct{ name, id string }{
-	{"opus4.6", "global.anthropic.claude-opus-4-6-v1"},
-	{"deepseek", "deepseek.v3.2"},
-	{"nova-pro", "amazon.nova-pro-v1:0"},
+	{"neon", "gemini-4-neon"},
+	{"carbon", "gemini-4-carbon"},
 }
 
-// TestConfigSweep_Bedrock sweeps the retrieval config space (query purpose x
-// hybrid weights x threshold) over a real Nova-embedded vault, ranking configs by
-// how well they retrieve each question's ground-truth source note, then LLM-juries
-// the end-to-end answers of the top configs. Gated on a vault + real Bedrock:
+// TestConfigSweep sweeps the retrieval config space (query purpose x
+// hybrid weights x threshold) over a real Gemini-embedded vault, ranking configs
+// by how well they retrieve each question's ground-truth source note, then
+// LLM-juries the end-to-end answers of the top configs. Gated on a vault + Gemini:
 //
-//	# Export AWS / Bedrock credentials in your shell environment
 //	env 2NB_EVAL_VAULT=/path/to/vault EVAL_N=24 EVAL_JURY_TOP=4 \
 //	  go test ./internal/eval/ -run ConfigSweep -v -count=1 -timeout 3600s
-func TestConfigSweep_Bedrock(t *testing.T) {
+func TestConfigSweep(t *testing.T) {
 	vpath := os.Getenv("2NB_EVAL_VAULT")
 	if vpath == "" {
-		t.Skip("set 2NB_EVAL_VAULT to a Nova-embedded vault to run the config sweep")
+		t.Skip("set 2NB_EVAL_VAULT to a Gemini-embedded vault to run the config sweep")
 	}
 	v, err := vault.Open(vpath)
 	if err != nil {

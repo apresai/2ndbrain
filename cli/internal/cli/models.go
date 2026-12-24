@@ -84,12 +84,9 @@ var modelsListCmd = &cobra.Command{
 }
 
 var modelsTestCmd = &cobra.Command{
-	Use:   "test <model-id>",
-	Short: "Test if a model works with 2nb",
-	Long: `Sends a quick probe (embed or generate) to verify a model is callable.
-The model-id argument accepts the route form id@plane/region, which probes
-exactly that endpoint (so a mantle-discovered model can be tested without a
-prior catalog save).`,
+	Use:               "test <model-id>",
+	Short:             "Test if a model works with 2nb",
+	Long:              `Sends a quick probe (embed or generate) to verify a model is callable.`,
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: completeModelIDs,
 	RunE:              runModelsTest,
@@ -101,50 +98,39 @@ var modelsAddCmd = &cobra.Command{
 	Long: `Adds a model to the user catalog at ~/.config/2nb/models.yaml (global)
 or <vault>/.2ndbrain/models.yaml (vault). Subsequent calls to 2nb models list
 will include the entry alongside the built-in verified catalog. Use this to
-add models 2nb doesn't ship yet without editing source.
-
-The argument is a bare model id. A route-qualified form (id@plane/region) is
-refused: models add describes a model, not one endpoint.`,
+add models 2nb doesn't ship yet without editing source.`,
 	Args: cobra.ExactArgs(1),
 	RunE: runModelsAdd,
 }
 
 var modelsRemoveCmd = &cobra.Command{
-	Use:   "remove <model-id>",
-	Short: "Remove a model from your personal catalog",
-	Long: `Removes catalog rows for a model. A bare id removes every route of
-that model. A route-qualified id (id@plane/region) removes only that route.
-Exits non-zero when nothing matched.`,
+	Use:               "remove <model-id>",
+	Short:             "Remove a model from your personal catalog",
+	Long:              `Removes catalog rows for a model. Exits non-zero when nothing matched.`,
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: completeModelIDs,
 	RunE:              runModelsRemove,
 }
 
 var modelsEnableCmd = &cobra.Command{
-	Use:   "enable [model-id]",
-	Short: "Mark a model (or every model from a vendor with --vendor) as enabled so it appears in selection dropdowns",
-	Long: `Enable is intent about the MODEL: a route-qualified id is accepted and
-applied to every route of that model, not just the named endpoint.`,
+	Use:               "enable [model-id]",
+	Short:             "Mark a model (or every model from a vendor with --vendor) as enabled so it appears in selection dropdowns",
 	Args:              cobra.ArbitraryArgs,
 	ValidArgsFunction: completeModelIDs,
 	RunE:              runModelsEnable,
 }
 
 var modelsDisableCmd = &cobra.Command{
-	Use:   "disable [model-id]",
-	Short: "Mark a model (or every model from a vendor with --vendor) as disabled so it is hidden from selection dropdowns",
-	Long: `Disable is intent about the MODEL: a route-qualified id is accepted and
-applied to every route of that model, not just the named endpoint.`,
+	Use:               "disable [model-id]",
+	Short:             "Mark a model (or every model from a vendor with --vendor) as disabled so it is hidden from selection dropdowns",
 	Args:              cobra.ArbitraryArgs,
 	ValidArgsFunction: completeModelIDs,
 	RunE:              runModelsDisable,
 }
 
 var modelsEnableStateCmd = &cobra.Command{
-	Use:   "enable-state <model-id>",
-	Short: "Set a model's enabled tri-state: default, enabled, or disabled",
-	Long: `Enable-state is intent about the MODEL: a route-qualified id is accepted
-and applied to every route of that model, not just the named endpoint.`,
+	Use:               "enable-state <model-id>",
+	Short:             "Set a model's enabled tri-state: default, enabled, or disabled",
 	Args:              cobra.ExactArgs(1),
 	ValidArgsFunction: completeModelIDs,
 	RunE:              runModelsEnableState,
@@ -200,14 +186,14 @@ func init() {
 
 	modelsEnableCmd.Flags().StringVar(&enableProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsEnableCmd.Flags().StringVar(&enableScope, "scope", "vault", "Scope: vault or global")
-	modelsEnableCmd.Flags().StringVar(&enableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. anthropic, amazon, google). Omits <model-id>.")
+	modelsEnableCmd.Flags().StringVar(&enableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. google). Omits <model-id>.")
 	_ = modelsEnableCmd.MarkFlagRequired("provider")
 	_ = modelsEnableCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsEnableCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
 
 	modelsDisableCmd.Flags().StringVar(&disableProvider, "provider", "", "Provider: gemini, llama-local (required)")
 	modelsDisableCmd.Flags().StringVar(&disableScope, "scope", "vault", "Scope: vault or global")
-	modelsDisableCmd.Flags().StringVar(&disableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. anthropic, amazon, google). Omits <model-id>.")
+	modelsDisableCmd.Flags().StringVar(&disableVendor, "vendor", "", "Apply to every model whose VendorOf() matches (e.g. google). Omits <model-id>.")
 	_ = modelsDisableCmd.MarkFlagRequired("provider")
 	_ = modelsDisableCmd.RegisterFlagCompletionFunc("provider", completeProviders)
 	_ = modelsDisableCmd.RegisterFlagCompletionFunc("scope", completeCatalogScopes)
@@ -552,13 +538,6 @@ func statusLabel(m ai.ModelInfo) string {
 	var parts []string
 	if m.Active {
 		parts = append(parts, "* active")
-	}
-	if m.Reachable != nil {
-		if *m.Reachable {
-			parts = append(parts, "reachable")
-		} else {
-			parts = append(parts, "unreachable")
-		}
 	}
 	if m.CredsOK != nil {
 		if *m.CredsOK {
@@ -1401,51 +1380,11 @@ func preserveRoutingFields(scope ai.UserCatalogScope, vaultRoot string, entry *a
 	}
 }
 
-// adoptCandidateRouting fills discovery-time routing hints from the probed
-// candidate into the entry being saved, so a passing probe of a
-// mantle-DISCOVERED model persists invoke_strategy + region and the ordinary
-// resolvers route every future invoke. It must run AFTER
-// preserveRoutingFields at each save site: an existing user-catalog entry
-// always beats the discovery hint. Region is adopted only for
-// mantle-strategy entries — classic Region is owned by persistProbedRegion
-// (a primary-region pass must clear a stale pin), and the two owners must
-// never fight over the same field.
+// adoptCandidateRouting copies discovery-time routing hints from the probed
+// candidate into the entry being saved. It runs after preserveRoutingFields at
+// each save site so an existing user-catalog entry wins over discovery hints.
 func adoptCandidateRouting(entry *ai.ModelInfo, candidate ai.ModelInfo) {
-	// Thin wrapper over the shared rule (ai.AdoptRoutingHints), which the
-	// discovery merge graft also uses, so the save path and the merge can
-	// never disagree about what "adopt the hints" means.
 	ai.AdoptRoutingHints(entry, candidate)
-}
-
-// persistProbedRegion stamps the row with the region the probe actually used,
-// so the verdict is recorded against the endpoint that produced it.
-//
-// It no longer clears the region on a primary-region pass. That clearing was
-// the old self-heal: region was a mutable pin, so blanking it returned the
-// model to the default route. Under route identity it does the opposite of
-// what it says. Region is part of the key, so a save with the region cleared
-// writes a SECOND row rather than replacing the pinned one, and the stale
-// pinned row then WINS, because dropSupersededUnpinned retires the unpinned
-// one as a template. A user regaining primary-region access would have been
-// permanently stuck on the fallback region with no command to clear it.
-//
-// The self-heal still happens, one level up: every verify re-probes the
-// primary region first (regionAttempts), and a pass there now records a
-// verdict on the primary route's own row, which PreferRoutes ranks above its
-// siblings. Recording the truth about each endpoint replaces mutating one
-// shared field.
-//
-// Mantle rows keep their endpoint region, which the probe reports unchanged.
-//
-// The PLANE is stamped alongside the region, because the two together are the
-// route key the verdict is saved under. Stamping only the region would leave a
-// row whose key differs from the endpoint that was actually probed.
-func persistProbedRegion(entry *ai.ModelInfo, result *ai.TestProbeResult, primaryRegion string) {
-	_, _, _ = entry, result, primaryRegion
-}
-
-func findModelInfo(ctx context.Context, cfg ai.AIConfig, vaultRoot, provider, id string) (ai.ModelInfo, bool) {
-	return findModelInfoForRoute(ctx, cfg, vaultRoot, ai.RouteKey{Provider: provider, ID: id})
 }
 
 // findModelInfoForRoute returns the catalog row for a specific ROUTE, falling

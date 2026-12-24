@@ -81,7 +81,6 @@ func runAISetup(cmd *cobra.Command, args []string) error {
 	// an orphaned slot pointing at a previous provider.
 	cfg.EmbeddingProvider = ""
 	cfg.GenerationProvider = ""
-	cfg.Rerank.Provider = ""
 	// Enable the chosen provider: opt-in providers ship disabled, so
 	// selecting one here makes its models visible in selection UIs.
 	switch provider {

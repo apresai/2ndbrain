@@ -81,15 +81,6 @@ var ModelManifest = map[string]ModelArtifact{
 		SizeBytes: 3106736256,
 		License:   "gemma",
 	},
-	"bge-reranker-v2-m3": {
-		ID:        "bge-reranker-v2-m3",
-		Role:      RoleRerank,
-		File:      "bge-reranker-v2-m3-Q8_0.gguf",
-		URL:       "https://huggingface.co/gpustack/bge-reranker-v2-m3-GGUF/resolve/main/bge-reranker-v2-m3-Q8_0.gguf",
-		SHA256:    "a43c7c9b11a4c1517e5bf95151960e1621d1b72f7a493364b01e386cf1aaa1d3",
-		SizeBytes: 635676416,
-		License:   "apache-2.0",
-	},
 }
 
 // ArtifactFor looks up a model artifact by id.

@@ -65,10 +65,5 @@ func providerSlotsRegistered(reg *ai.Registry, cfg ai.AIConfig, providerName str
 			return false
 		}
 	}
-	if cfg.RerankEnabled() && cfg.EffectiveRerankProvider() == providerName {
-		if _, err := reg.Reranker(providerName); err != nil {
-			return false
-		}
-	}
 	return true
 }

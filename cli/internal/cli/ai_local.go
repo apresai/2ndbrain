@@ -83,10 +83,6 @@ func runAILocal(cmd *cobra.Command, args []string) error {
 	if cfg.EffectiveGenerationProvider() == "llama-local" && cfg.GenerationModel != "" {
 		genModel = cfg.GenerationModel
 	}
-	rerankModel := ai.DefaultRerankModel
-	if cfg.EffectiveRerankProvider() == "llama-local" && cfg.Rerank.Model != "" {
-		rerankModel = cfg.Rerank.Model
-	}
 
 	specs := []struct {
 		id   string
@@ -94,7 +90,6 @@ func runAILocal(cmd *cobra.Command, args []string) error {
 	}{
 		{embedModel, llama.RoleEmbed},
 		{genModel, llama.RoleGen},
-		{rerankModel, llama.RoleRerank},
 	}
 	models := make([]localModelReadiness, 0, len(specs))
 	var actions []string
@@ -113,7 +108,7 @@ func runAILocal(cmd *cobra.Command, args []string) error {
 			entry.Endpoint = fmt.Sprintf("http://127.0.0.1:%d", rs.Port)
 		}
 		models = append(models, entry)
-		if !ms.Present && s.role != llama.RoleRerank {
+		if !ms.Present {
 			actions = append(actions, fmt.Sprintf("run `2nb ai engine pull %s`", s.id))
 		}
 	}

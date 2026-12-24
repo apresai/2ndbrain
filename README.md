@@ -76,7 +76,7 @@ The complete walkthrough (macOS app, Obsidian plugin, AI providers, MCP) lives i
 - **Incremental re-embed** — `2nb index` rebuilds embeddings only for documents whose content hash changed
 - **Git integration (read-only)** — Recent Activity panel with per-commit file diffs in the dashboard, plus MCP git tools for AI clients
 - **Skill files** — One command to teach 8 AI coding agents about your vault
-- **AI providers** — Google Gemini (native default on GCP), AWS Bedrock, OpenRouter, Ollama (fully local)
+- **AI providers**: Google Gemini (native default via API key or Vertex AI) and Local Gemma (`llama-local`, fully offline via bundled `llama.cpp`)
 - **Schema validation** — Typed frontmatter, enum constraints, status state machines
 - **Wikilinks** — `[[target#heading|alias]]` with link resolution and graph traversal
 - **Broken-link resolution, no dead ends** — `2nb lint` and the dashboard's Validation tab don't just flag broken `[[wikilinks]]`; every finding gets exactly one machine recommendation (`suggest-target --verdict`, prompt selected by a measured eval — see `docs/link-prompt-eval.md`): repair case/separator drift, relink to a "did you mean?" pick (source-note context + `--llm` re-rank), or **remove the dead link** when nothing matches confidently (the model's explicit decline is the removal signal). **Fix all** applies only high-confidence rewrites (drift + high); **Remove dead links** batches the removal-recommended ones behind a pre-checked confirm; everything else surfaces top 2-3 recommendations for a human pick, with create-the-note always available
@@ -86,18 +86,18 @@ The complete walkthrough (macOS app, Obsidian plugin, AI providers, MCP) lives i
 
 ## AI Providers
 
-2ndbrain natively defaults to **Google Gemini** on Google Cloud Platform, while also supporting Local Gemma (`llama-local`, fully offline via bundled `llama.cpp`), AWS Bedrock, OpenRouter, and Ollama.
+2ndbrain natively defaults to **Google Gemini** (Developer API or Vertex AI on Google Cloud Platform) and supports **Local Gemma** (`llama-local`, fully offline via bundled `llama.cpp`).
 
 ### Google Gemini (Native Default)
 
 2ndbrain uses the unified Google GenAI SDK (`google.golang.org/genai`) with native Gemini models:
-- **Generation**: `gemini-4-hydrogen` by default (1M context window, Free Tier + Paid Tier available, Gemini 4 multimodal reasoning with `low`/`medium`/`high`/`xhigh` thinking levels). Also supports `gemini-4-argon` and `gemini-4-carbon`.
+- **Generation**: `gemini-4-hydrogen` by default (1M context window, Free Tier + Paid Tier available, Gemini 4 multimodal reasoning with `low`/`medium`/`high`/`xhigh` thinking levels). Also supports `gemini-helium`, `gemini-4-neon`, and `gemini-4-carbon`.
 - **Embeddings**: `gemini-embedding-2` by default (768 dimensions default, 8,192-token context, multimodal + text, with Matryoshka support for 768, 1024, 1536, and 3072 dims; unit L2-normalized). Asymmetric retrieval passes `TaskType: RETRIEVAL_DOCUMENT` with title context when indexing notes, and `TaskType: RETRIEVAL_QUERY` when searching. Recommended similarity threshold is `0.60`. Also supports `gemini-embedding-001`. *(Google's embedding family uses `gemini-embedding-*` model IDs rather than a `gemini-4-*` name.)*
 
 #### Open-Source Bring-Your-Own-Credentials (BYOK / BYOP)
-2nb is an open-source tool. Users bring their own credentials — 2nb never hardcodes or relies on any maintainer project or personal account:
+2nb is an open-source tool. Users bring their own credentials: 2nb never hardcodes or relies on any maintainer project or personal account:
 
-- **Mode 1: Gemini API Key (BYOK)** — No GCP project required. Get a key from [Google AI Studio](https://aistudio.google.com/) and export it or store it in Keychain:
+- **Mode 1: Gemini API Key (BYOK)**: No GCP project required. Get a key from [Google AI Studio](https://aistudio.google.com/) and export it or store it in Keychain:
   ```bash
   export GEMINI_API_KEY="AIza..."
   # OR store securely in macOS Keychain:
@@ -105,7 +105,7 @@ The complete walkthrough (macOS app, Obsidian plugin, AI providers, MCP) lives i
   ```
   *Note*: `2nb` strictly ignores and rejects `GOOGLE_API_KEY` to prevent SDK precedence conflicts. Always use `GEMINI_API_KEY` or `2nb config set-key gemini`.
 
-- **Mode 2: Vertex AI on Google Cloud (BYOP)** — Use your own Google Cloud project with Application Default Credentials:
+- **Mode 2: Vertex AI on Google Cloud (BYOP)**: Use your own Google Cloud project with Application Default Credentials:
   ```bash
   # 1. Authenticate with Google ADC
   gcloud auth application-default login
@@ -120,100 +120,70 @@ The complete walkthrough (macOS app, Obsidian plugin, AI providers, MCP) lives i
 
 | Provider | Embeddings | Generation | Setup |
 |----------|-----------|------------|-------|
-| **Google Gemini** *(Native Default)* | `gemini-embedding-2` (768d) | `gemini-4-hydrogen`, `4-argon`, `4-carbon` | `GEMINI_API_KEY` (Mode 1) or Vertex AI on `<your-gcp-project-id>` with ADC (Mode 2) |
-| **AWS Bedrock** | Nova Embeddings v2 | Nova Micro, Claude, Llama, any model | Bearer token (Settings / `config bedrock`) or existing AWS SSO |
-| **OpenRouter** | Nemotron Embed (free) | Gemma 4 31B (free), GPT-4o, Claude, etc. | `OPENROUTER_API_KEY` env var |
-| **Ollama** | nomic-embed-text | qwen2.5, gemma3, llama3 | `brew install ollama` — fully local |
+| **Google Gemini** *(Native Default)* | `gemini-embedding-2` (768d) | `gemini-4-hydrogen`, `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon` | `GEMINI_API_KEY` (Mode 1) or Vertex AI on `<your-gcp-project-id>` with ADC (Mode 2) |
 | **llama-local** _(Local Gemma, On-Device)_ | `embeddinggemma-2` (`310 MB` Q8_0, Apache-2.0, `0.60` threshold; legacy `embeddinggemma-300m` supported) | Gemma 4 E2B / E4B | fully offline via bundled Metal `llama.cpp` runtime in `SecondBrain.app` (zero Homebrew required); weights downloaded on demand into `~/Library/Caches/2nb/models/` |
 
-### Quick Setup (Any Provider)
+### Quick Setup
 
 The setup wizard detects credentials and offers recommended defaults:
 
 ```bash
 2nb ai setup
-# → Pick provider (Gemini / Bedrock / OpenRouter / Ollama)
-# → Easy mode: recommended models, or Custom: pick from catalog
-# → Tests connectivity, saves config, offers to index
-```
-
-### AWS Bedrock
-
-Most Bedrock models run through the [Converse API](https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference-call.html) (Claude, Nova, Llama, Mistral, and more); partner-hosted frontier models on the newer Bedrock "mantle" plane (`openai.gpt-5.5`, `xai.grok-4.3`) run over its OpenAI-compatible REST API and need a Bedrock API key (bearer token).
-
-**Bedrock models are identified by their route**, `id@plane/region`, because the same model can be served on both planes and in several US regions with independent entitlement:
-
-```bash
-2nb models discover                 # walk both planes across us-east-1/us-east-2/us-west-2 (free, cached 24h)
-2nb config set ai.generation_model xai.grok-4.6@mantle/us-west-2
-```
-
-Bedrock token precedence: `AWS_BEARER_TOKEN_BEDROCK`, then `~/.config/2nb/bedrock.json` (Settings, Cmd+, or `2nb config bedrock --set`), then the macOS Keychain (`2nb config set-key bedrock`), then SigV4 from `~/.aws`. To make the SAVED key win over the env var for 2nb only — handy when `AWS_BEARER_TOKEN_BEDROCK` serves other tools in your shell — turn on `2nb config bedrock --set --prefer-stored-token` (or the matching Settings checkbox). File region, when set, overlays vault `ai.bedrock.region`. The token is never written into a vault.
-
-```bash
-2nb config set ai.provider bedrock
-2nb config set ai.bedrock.profile my-profile
-2nb config set ai.bedrock.region us-west-2
-```
-
-### OpenRouter
-
-```bash
-export OPENROUTER_API_KEY=sk-or-...
-2nb config set ai.provider openrouter
-2nb index
+# Pick provider (Google Gemini or Local Gemma)
+# Easy mode: recommended models, or Custom: pick from catalog
+# Tests connectivity, saves config, offers to index
 ```
 
 ## Model Catalog & Benchmarking
 
-Browse verified models across all providers, test any model, and benchmark your favorites:
+Browse verified models across Google Gemini and Local Gemma, test any model, and benchmark your favorites:
 
 ```bash
 # See all verified models with pricing
 2nb models list
 
-# Discover vendor catalogs (Bedrock, OpenRouter, Ollama), from the 24h cache
+# Discover live Google Gemini models (24h cache)
 2nb models list --discover
-2nb models list --discover --refresh   # re-walk the vendor APIs instead
+2nb models list --discover --refresh   # re-walk the Gemini API instead
 
-# Check credentials and reachability
+# Check credentials
 2nb models list --status
 
 # Test if a model works before switching (--save adds it to your catalog)
-2nb models test amazon.nova-micro-v1:0 --save
-2nb models test google/gemma-4-31b-it:free
+2nb models test gemini-4-hydrogen --save
+2nb models test gemma4-e2b --provider llama-local
 
 # Discover and auto-promote all passing models in one step
 2nb models list --discover --promote
 
 # Discovery as a verb: cache ages per source, NEW/GONE since your last check
 2nb models discover               # cached read-through + diff
-2nb models discover --refresh     # drop the cache, walk the vendor planes live
-2nb models discover --add <id> --validate   # persist a discovery with its routing, then probe it (cost-gated)
+2nb models discover --refresh     # drop the cache, walk the Gemini API live
+2nb models discover --add <id> --validate   # persist a discovery, then probe it (cost-gated)
 
 # Benchmark your favorites
-2nb models bench fav amazon.nova-micro-v1:0
-2nb models bench fav us.anthropic.claude-haiku-4-5-20251001-v1:0
+2nb models bench fav gemini-4-hydrogen
+2nb models bench fav gemini-helium
 2nb models bench                  # runs embed/generate/search/rag probes
 2nb models bench compare          # side-by-side latency leaderboard
 2nb models bench history          # view past runs
 
-# End-to-end wizard: discover → pick → cost preview → test → save
+# End-to-end wizard: discover -> pick -> cost preview -> test -> save
 2nb models wizard                 # TTY interactive flow
 2nb models wizard --json          # JSON-event stream (GUI / automation)
 2nb models wizard --set-active    # also write the chosen models into the vault config
 
 # Estimate before you run
-2nb models cost-preview us.anthropic.claude-opus-4-6-v1 --probe bench_rag
+2nb models cost-preview gemini-4-carbon --probe bench_rag
 
 # Hide a model from selection dropdowns without removing it from the catalog
-2nb models disable cohere.embed-multilingual-v3 --provider bedrock --scope vault
-2nb models enable  cohere.embed-multilingual-v3 --provider bedrock --scope vault
+2nb models disable gemini-4-carbon --provider gemini --scope vault
+2nb models enable  gemini-4-carbon --provider gemini --scope vault
 ```
 
 Models are tiered as **verified** (tested with 2nb) or **unverified** (available from vendor, use `models test` to check). The benchmark suite stores results in `.2ndbrain/bench.db` for tracking performance over time.
 
-Every catalog entry declares an `invoke_strategy` (e.g. `gemini_native`, `bedrock_converse`, `openrouter_chat`) so adding a model doesn't require a code change — a catalog entry with the right strategy is enough. In the macOS app, curated Gemini 4 generation models (`gemini-4-hydrogen`, `gemini-4-argon`, `gemini-4-carbon`), thinking depth, embeddings (`gemini-embedding-2` / `gemini-embedding-001`), and BYOK / Vertex AI credentials live in **Settings > Gemini (`Cmd+,`)**, while multi-provider catalog discovery and benchmarking stay in `2nb models` on the CLI. Catalog changes written by the CLI propagate to the running GUI via FSEvents without reopening the vault.
+Catalog entries declare an optional `invoke_strategy` (`llama_chat`, `llama_embeddings`, or empty for native Google Gemini via `google.golang.org/genai`). In the macOS app, curated Gemini 4 generation models (`gemini-4-hydrogen`, `gemini-helium`, `gemini-4-neon`, `gemini-4-carbon`), thinking depth, embeddings (`gemini-embedding-2` / `gemini-embedding-001`), BYOK / Vertex AI credentials, and Local Gemma (`llama-local`) live in **Settings > AI & Models (`Cmd+,`)**, while full catalog discovery and benchmarking stay in `2nb models` on the CLI. Catalog changes written by the CLI propagate to the running GUI via FSEvents without reopening the vault.
 
 ## CLI Commands
 
@@ -264,17 +234,17 @@ Commands are organized into groups (`2nb --help` shows the full list).
 | `index [--doc <path>] [--force-reembed]` | Build search index + embeddings (full vault or a single document); `--force-reembed` invalidates every stored embedding for after an intentional provider switch. A note whose frontmatter will not parse is reported by name and skipped (and its stale index row dropped) rather than failing the run; a note that could not be READ keeps its existing entry and is reported separately. Neither counts as a failed embedding, so `--force-reembed` keeps every embedding it produced and names what is left instead of restoring the whole vault (it still exits non-zero when a note could not be read). The automatic first index behind `search` and the index at the end of `import-obsidian` print the same report. Obsidian's template folders are not indexed (its own settings first; failing those, a top-level `templates/` folder when the Templates core plugin is on and that folder exists), and rows already indexed under a folder that later becomes one are purged and reported |
 | `ai status` | Show AI provider, models, embedding count, and vault portability state |
 | `ai setup` | Multi-provider setup wizard (easy mode or custom); a model that passes its probe is saved to the user catalog as `user_verified` |
-| `ai local` | Check local AI readiness (Ollama, disk, RAM, models) |
+| `ai local` | Check local AI readiness (`llama-local` engine and cached Gemma GGUF models) |
 | `ai embed <text>` | Generate embedding vector (debug) |
 | `models list [--discover] [--status] [--provider] [--promote] [--enabled-only] [--recommended]` | Verified model catalog + user catalog + vendor discovery; `--discover --promote` tests unverified models concurrently and adds those that pass; `--enabled-only` filters out user-disabled models (dropdowns use this); `--recommended` shows only the curated short list, and the STATE column marks curation (★) plus each model's last test outcome |
-| `models test <model-id> [--save] [--scope global\|vault]` | Smoke-test any model (embed or generate probe); `id@plane/region` probes exactly that endpoint; failures are classified (`access_denied`, `bad_credentials`, `throttled`, ...) with a fix hint; `--save` records the result in your catalog, pass or fail |
-| `models verify [ids...] [--provider] [--vendor] [--recommended] [--all] [--enabled-only] [--all-routes] [--yes] [--events]` | Batch-probe models to check YOUR account can invoke them (AWS can gate newer frontier models per account even when the console shows access). Cost-gated; every result is recorded so `models list` and `ai status` reflect your real access. `--enabled-only` probes only effectively-enabled models (post vendor policy); `--events` streams line-delimited JSON progress (start/result/done) for GUIs, requires `--yes`, and is mutually exclusive with `--json`. Candidates are routes, so a model served on several endpoints is probed on its best route only (the configured route, then the last known good, then the primary region) and extra endpoints never multiply the billed probes; `--all-routes` probes the full matrix when the best route fails and you need to know which endpoints your account can actually reach. Bedrock model access is granted per region, so with additional regions configured (`config bedrock --set --regions`) a failing probe retries in each included region, stopping at the first pass; the verdict is recorded on the route that was actually probed, and that route ranks first on the next pass. Point your queries at a specific endpoint with `2nb config set ai.generation_model <id>@<plane>/<region>` |
+| `models test <model-id> [--save] [--scope global\|vault]` | Smoke-test any model (embed or generate probe); failures are classified (`access_denied`, `bad_credentials`, `throttled`, ...) with a fix hint; `--save` records the result in your catalog, pass or fail |
+| `models verify [ids...] [--provider] [--vendor] [--recommended] [--all] [--enabled-only] [--yes] [--events]` | Batch-probe models to check your account or local runtime can invoke them. Cost-gated; every result is recorded so `models list` and `ai status` reflect your real access. `--enabled-only` probes only effectively-enabled models (post vendor policy); `--events` streams line-delimited JSON progress (start/result/done) for GUIs, requires `--yes`, and is mutually exclusive with `--json` |
 | `models policy set --provider <p> --enable-only <vendors> [--scope global\|vault] [--dry-run] [--keep-model-overrides]` / `show` / `clear` | Persistent enable-only vendor policy per provider: models from vendors outside the list are disabled, including ones discovered later; explicit per-model enable/disable still wins, and the active models are never disabled. Bare `models policy` shows the current policies |
-| `models add <id> --provider --type [--scope global\|vault] [--price-in --price-out --dimensions --context-length --name --notes]` | Add a model to your user catalog (per-vault by default, or global with `--scope global`); a route-qualified id is refused |
-| `models remove <id> --provider [--scope global\|vault]` | Remove a model from your user catalog; a route-qualified id removes only that route; exits non-zero if nothing matched |
-| `models enable [id] --provider [--vendor <name>] [--scope global\|vault]` | Mark a model enabled so it appears in dropdowns; a route-qualified id applies to every route; `--vendor` toggles every model from that vendor (the GUI's bulk toggle) |
-| `models disable [id] --provider [--vendor <name>] [--scope global\|vault]` | Hide a model from dropdowns; still listed by bare `models list`; a route-qualified id applies to every route; `--vendor` for the bulk toggle |
-| `models enable-state <id> --state default\|enabled\|disabled` | Tri-state enable pointer; `default` clears the override for tier defaults (used by the GUI Enable State menu); a route-qualified id applies to every route |
+| `models add <id> --provider --type [--scope global\|vault] [--price-in --price-out --dimensions --context-length --name --notes]` | Add a model to your user catalog (per-vault by default, or global with `--scope global`) |
+| `models remove <id> --provider [--scope global\|vault]` | Remove a model from your user catalog; exits non-zero if nothing matched |
+| `models enable [id] --provider [--vendor <name>] [--scope global\|vault]` | Mark a model enabled so it appears in dropdowns; `--vendor` toggles every model from that vendor |
+| `models disable [id] --provider [--vendor <name>] [--scope global\|vault]` | Hide a model from dropdowns; still listed by bare `models list`; `--vendor` for the bulk toggle |
+| `models enable-state <id> --state default\|enabled\|disabled` | Tri-state enable pointer; `default` clears the override for tier defaults |
 | `models cost-preview [ids...] --probe <kind> [--provider] [--all] [--discover] [--refresh]` | Estimate USD cost of running a probe (test / bench_embed / bench_gen / bench_rag / retrieval) across one or more models before committing. `--discover` widens the lookup pool from the 24h discovery cache; `--refresh` re-walks it |
 | `models calibrate [--samples] [--save] [--scope] [--seed]` | Sample the vault's baseline cosine distribution (p50/p90/p95/p99) and recommend a similarity threshold; `--save` persists it to the user catalog |
 | `models wizard [--scope] [--provider] [--skip-discover] [--cost-cap] [--json] [--set-active]` | Interactive discover → pick → cost preview → test → save flow; `--json` emits an event stream for GUI / automation; `--set-active` also writes the chosen embedding + generation models into the vault config (same write path as `config set`) |
@@ -353,8 +323,7 @@ Commands are organized into groups (`2nb --help` shows the full list).
 | `config show` | Show full vault configuration (vault root + dir + name + all `ai.*` keys) |
 | `config get <key>` | Get a config value (e.g., `ai.provider`, `ai.similarity_threshold`). `--effective` on `ai.similarity_threshold` resolves the full chain (vault > calibration > model > default) instead of the raw stored value |
 | `config set <key> <value>` | Set a config value |
-| `config bedrock` | Show or set machine-local Bedrock region, token, additional verify regions, and key precedence (`~/.config/2nb/bedrock.json`; `--set --regions us-west-2,us-east-2` / `--clear-regions`; `--set --prefer-stored-token` makes the saved key win over `AWS_BEARER_TOKEN_BEDROCK` for all 2nb use while the env var keeps serving other tools). Does not need a vault. `--json` redacts the token, and both JSON and human output warn when the env var overrides a different saved key (informational instead once prefer-stored is on) |
-| `config set-key <provider>` | Store an API key (bedrock also writes the machine file; OpenRouter stays Keychain-only) |
+| `config set-key <provider>` | Store a provider API key (`gemini` stores in the macOS Keychain) |
 | `config doctor` | Diagnose AI-config problems (provider known/enabled, no orphaned model slot, `ai.dimensions` matches the model, DB embeddings match the selection, threshold resolves) with one-line fix hints. Config defects fail (exit 2); an unreachable provider is a non-failing warning, so it stays usable offline/in CI |
 | `doctor` (alias `verify`) | Verify all three products — CLI, macOS app, Obsidian plugin — are installed and in sync with the latest release, with the exact fix command for any gap. The plugin is read from the open vault (or `--vault`); `--json` emits a `SuiteStatus` with a `ProductState` per component. Functional readiness stays in `config`/`mcp`/`skills doctor` |
 | `update` | Check whether a newer release is available; lists every component (CLI, app, plugin) that is behind the latest release. Offline-safe (24h cache), refetched when it's behind an install so a just-released version isn't reported stale; a component never shows a "latest" below its own version. `--json` adds `app`/`plugin` states |
@@ -366,7 +335,7 @@ All commands support `--json`, `--yaml`, `--csv`, `--tsv` for machine-readable o
 ### Defaults and search scoring
 
 - **Parent-command defaults**: running a command group without a subcommand invokes its most-useful read-only action: `2nb ai` → `ai status`, `2nb models` → `models list`, `2nb git` → `git status`, `2nb mcp` → `mcp status`, `2nb plugin` → `plugin status`, `2nb skills` → `skills list`, `2nb config` → `config show`, `2nb metrics` → `metrics show`, `2nb instructions` → `instructions configured`. `--help` still works on every command.
-- **Similarity threshold**: hybrid search drops vector hits whose cosine similarity is below the active threshold so barely-related neighbors stop padding result lists. Resolution order: explicit vault config (`2nb config set ai.similarity_threshold 0.25`) > a user calibration saved by `2nb models calibrate --save` (or `2nb models add --similarity-threshold`, the only two writers, both of which stamp the row `threshold_source: user`) > per-model recommendation from the builtin catalog > global default `0.20`. A user-catalog value that is unstamped and identical to the builtin recommendation is treated as a copy, not a calibration, so a catalog contaminated by an older `models bench` run heals itself on the next read. Builtin recommendations: `gemini-embedding-2` and `embeddinggemma-2` `0.60`, Nova-2 `0.25` (measured; queries embed with Nova's asymmetric `GENERIC_RETRIEVAL` purpose, which collapses the cosine scale; see [docs/search-tuning.md](docs/search-tuning.md)), Nemotron `0.60`, nomic-embed-text/Titan-v2/Cohere-embed `0.50`, mxbai/snowflake/bge-m3 `0.55`, all-minilm and legacy `embeddinggemma-300m` `0.35` (all estimated from each model's training objective, so run `2nb models calibrate` to tune for your vault). Override per-query with `2nb search "foo" --threshold 0.35`. `2nb ai status` shows the active value and which tier supplied it.
+- **Similarity threshold**: hybrid search drops vector hits whose cosine similarity is below the active threshold so barely-related neighbors stop padding result lists. Resolution order: explicit vault config (`2nb config set ai.similarity_threshold 0.25`) > a user calibration saved by `2nb models calibrate --save` (or `2nb models add --similarity-threshold`, the only two writers, both of which stamp the row `threshold_source: user`) > per-model recommendation from the builtin catalog > global default `0.20`. A user-catalog value that is unstamped and identical to the builtin recommendation is treated as a copy, not a calibration, so a catalog contaminated by an older `models bench` run heals itself on the next read. Builtin recommendations: `gemini-embedding-2`, `gemini-embedding-001`, and `embeddinggemma-2` `0.60`, and legacy `embeddinggemma-300m` `0.35` (run `2nb models calibrate` to tune for your vault). Override per-query with `2nb search "foo" --threshold 0.35`. `2nb ai status` shows the active value and which tier supplied it.
 - **Calibration**: `2nb models calibrate` samples random chunk pairs from your vault, reports the noise-floor cosine distribution (p50/p90/p95/p99), and recommends a threshold. Add `--save` to persist it to the per-vault user catalog (or `--save --scope global` for all vaults); it is stamped as yours, and no probe, benchmark or promotion will overwrite or invent one.
 - **Score display**: `2nb search` now shows `(rrf=X.XXX, cos=Y.YYY)` on each result. The `rrf` is the Reciprocal Rank Fusion score used for ranking; `cos` is the raw cosine similarity from the vector channel, which is what you actually want to look at when judging whether a result is relevant. If legitimate matches are being cut, lower the threshold; if noise is slipping through, raise it.
 - **Hybrid weighting**: `2nb config set ai.vector_weight 1.5` (or `ai.bm25_weight`) biases the RRF fusion toward semantic or keyword recall. Both default to `1.0` (equal-weight RRF); raise `ai.vector_weight` to lean on the vector channel, `ai.bm25_weight` for exact-term-heavy vaults.
@@ -380,10 +349,10 @@ If the receiver's current AI provider doesn't match what produced the embeddings
 
 ```
 Vault Embedding State:
-  As-embedded:    amazon.nova-2-multimodal-embeddings-v1:0 (1024d), 42 of 42 docs
-  Current cfg:    ollama / nomic-embed-text (768d)
+  As-embedded:    gemini-embedding-2 (1536d), 42 of 42 docs
+  Current cfg:    llama-local / embeddinggemma-2 (768d)
   Status:         DIMENSION BREAK
-  Action:         Vault was embedded with 1024d vectors but current provider produces 768d.
+  Action:         Vault was embedded with 1536d vectors but current provider produces 768d.
                   Run `2nb index --force-reembed` or switch provider back.
 ```
 

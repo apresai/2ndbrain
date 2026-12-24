@@ -1,7 +1,6 @@
 package ai
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -28,7 +27,7 @@ func TestBuiltinCatalog_RequiredFields(t *testing.T) {
 		if m.Provider == "" {
 			t.Errorf("model %s has empty Provider", m.ID)
 		}
-		if m.Type != "embedding" && m.Type != "generation" && m.Type != "rerank" {
+		if m.Type != "embedding" && m.Type != "generation" {
 			t.Errorf("model %s has invalid Type: %q", m.ID, m.Type)
 		}
 		if m.Tier != TierVerified {
@@ -80,28 +79,6 @@ func TestBuiltinCatalog_NoDuplicateIDs(t *testing.T) {
 	}
 	if !seen[catalogKey("gemini", "gemini-embedding-2")] {
 		t.Error("expected gemini-embedding-2 in the builtin catalog")
-	}
-}
-
-func TestBuiltinCatalog_RerankModels(t *testing.T) {
-	var bge bool
-	for _, m := range BuiltinCatalog() {
-		if m.Type != "rerank" {
-			continue
-		}
-		if m.ID == "bge-reranker-v2-m3" && m.Provider == llamaProviderName {
-			bge = true
-		}
-	}
-	if !bge {
-		t.Error("BuiltinCatalog is missing the local bge reranker (bge-reranker-v2-m3 / llama-local)")
-	}
-}
-
-func TestConfigHint_Rerank(t *testing.T) {
-	h := configHint(llamaProviderName, "rerank", "bge-reranker-v2-m3")
-	if !strings.Contains(h, "ai.rerank.model") || !strings.Contains(h, "ai.rerank.enabled") {
-		t.Errorf("rerank config hint = %q, want it to set ai.rerank.model + ai.rerank.enabled", h)
 	}
 }
 
